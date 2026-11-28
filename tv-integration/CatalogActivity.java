@@ -162,14 +162,14 @@ public final class CatalogActivity extends Activity {
         TextView eyebrow = text("FEATURED FROM THE ARCHIVE", 10, GOLD, true);
         eyebrow.setLetterSpacing(0.14f);
         heroCopy.addView(eyebrow, new LinearLayout.LayoutParams(-1, dp(22)));
-        heroUrdu = text("", 17, GOLD, false);
-        heroUrdu.setTypeface(urduTypeface);
-        heroUrdu.setTextDirection(View.TEXT_DIRECTION_RTL);
-        heroUrdu.setGravity(Gravity.RIGHT | Gravity.CENTER_VERTICAL);
-        heroCopy.addView(heroUrdu, new LinearLayout.LayoutParams(-1, dp(34)));
         heroTitle = text("Classic Pakistani Dramas", 24, Color.WHITE, true);
         heroTitle.setMaxLines(2);
         heroCopy.addView(heroTitle, new LinearLayout.LayoutParams(-1, dp(58)));
+        heroUrdu = text("", 17, GOLD, false);
+        heroUrdu.setTypeface(urduTypeface);
+        heroUrdu.setTextDirection(View.TEXT_DIRECTION_RTL);
+        heroUrdu.setGravity(Gravity.LEFT | Gravity.CENTER_VERTICAL);
+        heroCopy.addView(heroUrdu, new LinearLayout.LayoutParams(-1, dp(34)));
         heroPlay = text("▶   PLAY NOW", 13, Color.BLACK, true);
         heroPlay.setGravity(Gravity.CENTER);
         heroPlay.setBackground(border(true));
@@ -222,6 +222,8 @@ public final class CatalogActivity extends Activity {
                 addNavItem(category);
             }
         }
+        addNavItem("Update catalogue");
+        addNavItem("About");
         updateNavStyles();
     }
 
@@ -236,6 +238,16 @@ public final class CatalogActivity extends Activity {
         params.bottomMargin = dp(7);
         sidebar.addView(item, params);
         item.setOnClickListener(v -> {
+            if ("About".equals(label)) {
+                showAbout();
+                return;
+            }
+            if ("Update catalogue".equals(label)) {
+                selectedNav = "Home";
+                status.setText("UPDATING CATALOGUE...");
+                loadCatalog();
+                return;
+            }
             selectedNav = label;
             renderCatalog();
         });
@@ -244,6 +256,21 @@ public final class CatalogActivity extends Activity {
             else updateNavStyles();
         });
         item.setTag(label);
+    }
+
+    private void showAbout() {
+        String version = "unknown";
+        try {
+            version = getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
+        } catch (Exception ignored) {
+        }
+        int count = catalogRows == null ? 0 : catalogRows.size();
+        new android.app.AlertDialog.Builder(this)
+                .setTitle("Classic TV Pakistan")
+                .setMessage("SmartTube TV edition\nVersion " + version
+                        + "\n" + count + " archive entries\nPlayback powered by SmartTube")
+                .setPositiveButton("OK", null)
+                .show();
     }
 
     private void updateNavStyles() {
