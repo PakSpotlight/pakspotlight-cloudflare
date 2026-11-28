@@ -103,10 +103,11 @@ jobs:
           cp ClassicTVPakistan-Catalog-Test.apk "$APK_NAME"
           sha256sum "$APK_NAME" > SHA256SUMS.txt
           TAG="tv-smarttube-v20nov"
-          if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" "$APK_NAME" SHA256SUMS.txt --clobber
+          REPO="$GITHUB_REPOSITORY"
+          if gh release view "$TAG" --repo "$REPO" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$APK_NAME" SHA256SUMS.txt --repo "$REPO" --clobber
           else
-            gh release create "$TAG" "$APK_NAME" SHA256SUMS.txt \
+            gh release create "$TAG" "$APK_NAME" SHA256SUMS.txt --repo "$REPO" \
               --title "Classic TV Pakistan TV (SmartTube) — 20 Nov build" \
               --notes "SmartTube playback engine restored. Adds About and Update catalogue to the side menu, and puts the English hero title above Urdu. Based on commit eac9a2e."
           fi
