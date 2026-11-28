@@ -99,15 +99,15 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
-          APK_NAME="ClassicTVPakistanTV-SmartTube-v107.apk"
+          APK_NAME="ClassicTVPakistanTV-SmartTube-v106hero.apk"
           cp ClassicTVPakistan-Catalog-Test.apk "$APK_NAME"
           sha256sum "$APK_NAME" > SHA256SUMS.txt
-          TAG="tv-smarttube-v107"
+          TAG="tv-smarttube-v106hero"
           REPO="$GITHUB_REPOSITORY"
           if gh release view "$TAG" --repo "$REPO" >/dev/null 2>&1; then
             gh release upload "$TAG" "$APK_NAME" SHA256SUMS.txt --repo "$REPO" --clobber
           else
             gh release create "$TAG" "$APK_NAME" SHA256SUMS.txt --repo "$REPO" \
-              --title "Classic TV Pakistan TV (SmartTube) - v1.0.7 style UI" \
-              --notes "SmartTube playback engine. v1.0.7-style top bar, cinematic hero with Play / My List / Details, and requested side menu. Based on 20 Nov home fixes."
+              --title "Classic TV Pakistan TV (SmartTube) - v1.0.6 hero" \
+              --notes "Restores the first-build (v1.0.6) hero: full-bleed thumbnail, cinematic bottom gradient, English title above Urdu, Play/My List/Details, carousel arrows and dots. Side menu includes Settings."
           fi

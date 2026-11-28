@@ -65,6 +65,8 @@ public final class CatalogActivity extends Activity {
     private ScrollView sidebarScroll;
     private FrameLayout heroPanel;
     private int heroHeightPx;
+    private int heroIndex = 0;
+    private TextView heroDots;
     private ImageView heroBackdrop;
     private ImageView heroImage;
     private TextView heroTitle;
@@ -169,24 +171,24 @@ public final class CatalogActivity extends Activity {
         heroBackdrop.setAlpha(0.42f);
         heroPanel.addView(heroBackdrop, new FrameLayout.LayoutParams(-1, -1));
         heroImage = new ImageView(this);
-        heroImage.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        heroImage.setScaleType(ImageView.ScaleType.CENTER_CROP);
         heroPanel.addView(heroImage, new FrameLayout.LayoutParams(-1, -1));
 
         // Keep the dark gradient over the background only, not over the artwork.
         View scrim = new View(this);
-        scrim.setBackground(new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
-                new int[]{0xF2050706, 0xB8050706, 0x18050706}));
+        scrim.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{0x05050706, 0x66050706, 0xF2050706}));
         heroPanel.addView(scrim, new FrameLayout.LayoutParams(-1, -1));
 
         // One full-bleed thumbnail background; no duplicate foreground poster.
         int contentWidthDp = Math.max(260, displayWidthDp - sidebarWidthDp - 66);
         LinearLayout heroCopy = new LinearLayout(this);
         heroCopy.setOrientation(LinearLayout.VERTICAL);
-        heroCopy.setGravity(Gravity.CENTER_VERTICAL);
-        heroCopy.setPadding(dp(24), dp(12), dp(18), dp(12));
-        int copyWidth = Math.max(140, Math.round(contentWidthDp * 0.72f));
+        heroCopy.setGravity(Gravity.BOTTOM);
+        heroCopy.setPadding(dp(24), dp(18), dp(18), dp(16));
+        int copyWidth = Math.max(260, Math.round(contentWidthDp * 0.72f));
         FrameLayout.LayoutParams copyParams = new FrameLayout.LayoutParams(
-                dp(copyWidth), -1, Gravity.LEFT | Gravity.CENTER_VERTICAL);
+                dp(copyWidth), -1, Gravity.LEFT | Gravity.BOTTOM);
         heroPanel.addView(heroCopy, copyParams);
 
         TextView eyebrow = text("FEATURED IN THE ARCHIVE", 10, GOLD, true);
@@ -215,6 +217,7 @@ public final class CatalogActivity extends Activity {
             }
             return false;
         };
+        int actionBtnW = Math.max(80, (copyWidth - 12) / 3);
         LinearLayout heroActions = new LinearLayout(this);
         heroActions.setOrientation(LinearLayout.HORIZONTAL);
         heroActions.setGravity(Gravity.CENTER_VERTICAL);
@@ -228,11 +231,9 @@ public final class CatalogActivity extends Activity {
         heroPlay.setBackgroundTintList(android.content.res.ColorStateList.valueOf(GOLD));
         heroPlay.setFocusable(true);
         heroPlay.setClickable(true);
-        heroPlay.setOnClickListener(v -> {
-            if (catalogRows != null && !catalogRows.isEmpty()) selected(catalogRows.get(0));
-        });
+        heroPlay.setOnClickListener(v -> selected(catalogRows.get(heroIndex)));
         heroPlay.setOnKeyListener(downToCatalog);
-        heroActions.addView(heroPlay, new LinearLayout.LayoutParams(dp(140), dp(42)));
+        heroActions.addView(heroPlay, new LinearLayout.LayoutParams(dp(actionBtnW), dp(42)));
 
         TextView heroMyList = text("☆  MY LIST", 13, Color.WHITE, true);
         heroMyList.setGravity(Gravity.CENTER);
@@ -241,8 +242,8 @@ public final class CatalogActivity extends Activity {
         heroMyList.setClickable(true);
         heroMyList.setOnClickListener(v -> showMyList());
         heroMyList.setOnKeyListener(downToCatalog);
-        LinearLayout.LayoutParams myListParams = new LinearLayout.LayoutParams(dp(140), dp(42));
-        myListParams.leftMargin = dp(10);
+        LinearLayout.LayoutParams myListParams = new LinearLayout.LayoutParams(dp(actionBtnW), dp(42));
+        myListParams.leftMargin = dp(4);
         heroActions.addView(heroMyList, myListParams);
 
         TextView heroDetails = text("ⓘ  DETAILS", 13, Color.WHITE, true);
@@ -250,18 +251,43 @@ public final class CatalogActivity extends Activity {
         heroDetails.setBackground(border(false));
         heroDetails.setFocusable(true);
         heroDetails.setClickable(true);
-        heroDetails.setOnClickListener(v -> {
-            if (catalogRows != null && !catalogRows.isEmpty()) showDetails(catalogRows.get(0));
-        });
+        heroDetails.setOnClickListener(v -> showDetails(catalogRows.get(heroIndex)));
         heroDetails.setOnKeyListener(downToCatalog);
-        LinearLayout.LayoutParams detailsParams = new LinearLayout.LayoutParams(dp(140), dp(42));
-        detailsParams.leftMargin = dp(10);
+        LinearLayout.LayoutParams detailsParams = new LinearLayout.LayoutParams(dp(actionBtnW), dp(42));
+        detailsParams.leftMargin = dp(4);
         heroActions.addView(heroDetails, detailsParams);
-        // A controlled banner height keeps the first content rail visible on
-        // 720p and 1080p televisions. Never derive height from full screen width.
-        float screenHeightDp = getResources().getDisplayMetrics().heightPixels
-                / getResources().getDisplayMetrics().density;
-        int heroHeight = Math.round(Math.max(220f, Math.min(320f, screenHeightDp * 0.36f)));
+
+        LinearLayout carousel = new LinearLayout(this);
+        carousel.setOrientation(LinearLayout.HORIZONTAL);
+        carousel.setGravity(Gravity.CENTER_VERTICAL);
+        android.widget.TextView prev = text("‹", 24, Color.WHITE, true);
+        prev.setGravity(Gravity.CENTER);
+        prev.setBackground(border(true));
+        prev.setFocusable(true);
+        prev.setClickable(true);
+        prev.setOnClickListener(v -> cycleHero(-1));
+        carousel.addView(prev, new LinearLayout.LayoutParams(dp(34), dp(34)));
+        heroDots = text("●  ●  ●  ●  ●", 11, GOLD, true);
+        heroDots.setGravity(Gravity.CENTER);
+        LinearLayout.LayoutParams dotsParams = new LinearLayout.LayoutParams(-2, dp(34));
+        dotsParams.leftMargin = dp(8);
+        dotsParams.rightMargin = dp(8);
+        carousel.addView(heroDots, dotsParams);
+        android.widget.TextView next = text("›", 24, Color.WHITE, true);
+        next.setGravity(Gravity.CENTER);
+        next.setBackground(border(true));
+        next.setFocusable(true);
+        next.setClickable(true);
+        next.setOnClickListener(v -> cycleHero(1));
+        carousel.addView(next, new LinearLayout.LayoutParams(dp(34), dp(34)));
+        FrameLayout.LayoutParams carouselParams = new FrameLayout.LayoutParams(-2, dp(34),
+                Gravity.RIGHT | Gravity.BOTTOM);
+        carouselParams.rightMargin = dp(18);
+        carouselParams.bottomMargin = dp(14);
+        heroPanel.addView(carousel, carouselParams);
+        // Match the YouTube thumbnail's native 16:9 ratio so the full image
+        // fills the hero with FIT_CENTER — no center crop, no tiny letterbox.
+        int heroHeight = Math.max(220, Math.min(340, Math.round(contentWidthDp * 9f / 16f)));
         heroHeightPx = dp(heroHeight);
         // Keep the hero as a stable banner above the scrolling category list.
         // This avoids RecyclerView recycling/reparenting the same hero ViewHolder.
@@ -290,6 +316,7 @@ public final class CatalogActivity extends Activity {
         addNavItem("My List");
         addNavItem("Update app");
         addNavItem("Update catalogue");
+        addNavItem("Settings");
         addNavItem("About");
         updateNavStyles();
     }
@@ -305,6 +332,10 @@ public final class CatalogActivity extends Activity {
         params.bottomMargin = dp(7);
         sidebar.addView(item, params);
         item.setOnClickListener(v -> {
+            if ("Settings".equals(label)) {
+                showSettings();
+                return;
+            }
             if ("About".equals(label)) {
                 showAbout();
                 return;
@@ -331,6 +362,14 @@ public final class CatalogActivity extends Activity {
             else updateNavStyles();
         });
         item.setTag(label);
+    }
+
+    private void showSettings() {
+        new android.app.AlertDialog.Builder(this)
+                .setTitle("Settings")
+                .setMessage("Playback settings (background audio, PiP, ad-free and quality) are available inside the SmartTube player. Open any episode, then press the menu button.")
+                .setPositiveButton("OK", null)
+                .show();
     }
 
     private void showAbout() {
@@ -388,9 +427,21 @@ public final class CatalogActivity extends Activity {
         }
     }
 
+    private void cycleHero(int delta) {
+        if (catalogRows == null || catalogRows.isEmpty()) return;
+        heroIndex = (heroIndex + delta + catalogRows.size()) % catalogRows.size();
+        updateHero();
+    }
+
     private void updateHero() {
         if (catalogRows == null || catalogRows.isEmpty() || heroImage == null) return;
-        Drama featured = catalogRows.get(0);
+        if (heroIndex < 0 || heroIndex >= catalogRows.size()) heroIndex = 0;
+        Drama featured = catalogRows.get(heroIndex);
+        if (heroDots != null) {
+            StringBuilder dots = new StringBuilder();
+            for (int i = 0; i < 5; i++) dots.append(i == heroIndex % 5 ? "●" : "○").append("  ");
+            heroDots.setText(dots.toString().trim());
+        }
         heroTitle.setText(featured.title);
         heroUrdu.setText(featured.urdu);
         heroUrdu.setVisibility(featured.urdu.isEmpty() ? View.GONE : View.VISIBLE);
@@ -400,7 +451,7 @@ public final class CatalogActivity extends Activity {
         String image = preferredThumbnail(featured);
         Glide.with(this).load(image).centerCrop().dontAnimate()
                 .diskCacheStrategy(DiskCacheStrategy.ALL).into(heroBackdrop);
-        Glide.with(this).load(image).dontTransform().dontAnimate()
+        Glide.with(this).load(image).centerCrop().dontAnimate()
                 .diskCacheStrategy(DiskCacheStrategy.ALL).into(heroImage);
         heroPlay.setOnClickListener(v -> selected(featured));
     }
