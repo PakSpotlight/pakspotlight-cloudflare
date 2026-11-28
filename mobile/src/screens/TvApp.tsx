@@ -428,6 +428,7 @@ export function TvApp() {
               </View>
               <ScrollView
                 horizontal
+                style={styles.chipsScroll}
                 showsHorizontalScrollIndicator={false}
                 contentContainerStyle={styles.chips}
                 ref={(r) => { if (r) tvScrollables.set("chips", { ref: r, kind: "scroll", axis: "x" }); }}
@@ -921,7 +922,7 @@ const styles = StyleSheet.create({
   toplineLeft: { flexDirection: "row", alignItems: "center", gap: 16 },
   appName: { color: "#fff", fontFamily: font.black, fontSize: 21, letterSpacing: 0.6 },
   appTag: { color: TV_GOLD, fontFamily: font.bold, fontSize: 11, letterSpacing: 1.4, paddingHorizontal: 10, paddingVertical: 5, borderRadius: 6, borderWidth: 1, borderColor: "rgba(216,177,90,0.4)", backgroundColor: "rgba(216,177,90,0.1)" },
-  topRight: { flexDirection: "row", alignItems: "center", gap: 9 },
+  topRight: { flexDirection: "row", alignItems: "center", gap: 9, marginLeft: 18 },
   countText: { color: color.dim, fontSize: 12 },
   statusDot: { width: 7, height: 7, borderRadius: 4, backgroundColor: TV_GOLD },
   pageScroll: { flex: 1 },
@@ -932,7 +933,7 @@ const styles = StyleSheet.create({
   heroScrim: { ...StyleSheet.absoluteFillObject },
   heroCopy: { padding: 36, maxWidth: 760, gap: 10 },
   eyebrow: { color: TV_GOLD, fontFamily: font.bold, fontSize: 11, letterSpacing: 1.7 },
-  urduTitle: { color: "#fff", fontFamily: font.urdu, fontSize: 24, lineHeight: 42, marginTop: -5, textShadowColor: "rgba(0,0,0,0.8)", textShadowRadius: 6 },
+  urduTitle: { color: "#fff", fontFamily: font.urdu, fontSize: 24, lineHeight: 42, marginTop: -5, writingDirection: "ltr", textAlign: "left", textShadowColor: "rgba(0,0,0,0.8)", textShadowRadius: 6 },
   heroTitle: { color: "#fff", fontFamily: font.black, fontSize: 52, lineHeight: 58, textShadowColor: "rgba(0,0,0,0.8)", textShadowRadius: 8 },
   heroMeta: { color: "#E7EAE7", fontFamily: font.medium, fontSize: 16, marginTop: 4 },
   heroDescription: { color: "#D3D8D4", fontFamily: font.body, fontSize: 16, lineHeight: 24, maxWidth: 640 },
@@ -980,7 +981,8 @@ const styles = StyleSheet.create({
   searchZoneText: { color: color.text, fontFamily: font.body, fontSize: 17, flex: 1 },
   searchPlaceholder: { color: color.dim },
   clearButton: { width: 38, height: 38, alignItems: "center", justifyContent: "center", borderRadius: 8 },
-  chips: { gap: 10, paddingBottom: 14, paddingTop: 2 },
+  chipsScroll: { flexGrow: 0, height: 58 },
+  chips: { gap: 10, paddingBottom: 12, paddingTop: 4, alignItems: "center" },
   filter: { paddingHorizontal: 18, paddingVertical: 10, borderRadius: 9, backgroundColor: "#171B18", borderWidth: 1, borderColor: color.line },
   filterActive: { backgroundColor: TV_GOLD, borderColor: TV_GOLD },
   filterText: { color: color.text, fontFamily: font.medium, fontSize: 14 },
