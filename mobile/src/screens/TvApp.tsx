@@ -519,8 +519,8 @@ export function TvApp() {
                 {selected.image ? <Image source={{ uri: selected.image }} style={styles.detailImage} resizeMode="cover" /> : <View style={styles.detailImage} />}
                 <View style={styles.detailCopy}>
                   <Text style={styles.eyebrow}>{selected.type.toUpperCase()}</Text>
-                  {selected.urdu ? <Text style={styles.urduTitle}>{selected.urdu}</Text> : null}
                   <Text style={styles.detailTitle}>{displayTitle(selected)}</Text>
+                  {selected.urdu ? <Text style={styles.urduTitle}>{selected.urdu}</Text> : null}
                   <Text style={styles.heroMeta}>{[selected.year, currentGroup.length > 1 ? `${currentGroup.length} episodes` : "Classic archive"].filter(Boolean).join("  •  ")}</Text>
                   <Text style={styles.description} numberOfLines={5}>{selected.description || "A title from the Classic TV Pakistan archive."}</Text>
                   <View style={styles.actions}>
@@ -932,7 +932,7 @@ const styles = StyleSheet.create({
   heroScrim: { ...StyleSheet.absoluteFillObject },
   heroCopy: { padding: 36, maxWidth: 760, gap: 10 },
   eyebrow: { color: TV_GOLD, fontFamily: font.bold, fontSize: 11, letterSpacing: 1.7 },
-  urduTitle: { color: "#fff", fontFamily: font.urdu, fontSize: 24, lineHeight: 48, textShadowColor: "rgba(0,0,0,0.8)", textShadowRadius: 6 },
+  urduTitle: { color: "#fff", fontFamily: font.urdu, fontSize: 24, lineHeight: 42, marginTop: -5, textShadowColor: "rgba(0,0,0,0.8)", textShadowRadius: 6 },
   heroTitle: { color: "#fff", fontFamily: font.black, fontSize: 52, lineHeight: 58, textShadowColor: "rgba(0,0,0,0.8)", textShadowRadius: 8 },
   heroMeta: { color: "#E7EAE7", fontFamily: font.medium, fontSize: 16, marginTop: 4 },
   heroDescription: { color: "#D3D8D4", fontFamily: font.body, fontSize: 16, lineHeight: 24, maxWidth: 640 },
