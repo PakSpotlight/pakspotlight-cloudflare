@@ -18,6 +18,7 @@ import {
 } from "react-native";
 import type { ColorValue } from "react-native";
 import { Player } from "../components/Player";
+import type { PlayerHandle, PlayerProgress } from "../components/Player";
 import { useCatalog } from "../lib/catalog";
 import {
   displayTitle,
@@ -29,6 +30,7 @@ import {
 } from "../lib/dramas";
 import { openInYouTube, youtubeThumbnailUrl } from "../lib/youtube";
 import { clearHistory, recordWatch } from "../lib/storage";
+import { clearTvPlaybackProgress, getTvPlaybackProgress, saveTvPlaybackProgress } from "../lib/tvPlaybackProgress";
 import { color, font } from "../theme";
 
 type TvPage = "home" | "browse" | "library" | "settings" | "details" | "player";
@@ -105,6 +107,11 @@ function tvLater(fn: () => void): void {
     return;
   }
   setTimeout(fn, 0);
+}
+
+function formatPlayerTime(seconds: number): string {
+  const total = Math.max(0, Math.floor(Number(seconds) || 0));
+  return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, "0")}`;
 }
 
 function tvScrollIntoView(itemRef: any, scrollIds: string | string[] | undefined, index?: number) {
@@ -189,6 +196,12 @@ export function TvApp() {
   const [dataSaver, setDataSaver] = useState(false);
   const [autoNext, setAutoNext] = useState(true);
   const [historyCleared, setHistoryCleared] = useState(false);
+  const playerRef = useRef<PlayerHandle>(null);
+  const [playerProgress, setPlayerProgress] = useState<PlayerProgress>({ currentTime: 0, duration: 0, state: -1 });
+  const [showPlayerControls, setShowPlayerControls] = useState(true);
+  const pendingResumeSecondsRef = useRef(0);
+  const lastSavedProgressRef = useRef("");
+  const [detailResume, setDetailResume] = useState<{ episode: Drama; seconds: number; duration: number } | null>(null);
 
   useEffect(() => {
     void Promise.all([
@@ -283,13 +296,21 @@ export function TvApp() {
     setPage("details");
   };
 
+  const launchEpisode = (ep: Drama, resumeAt = 0) => {
+    pendingResumeSecondsRef.current = resumeAt;
+    lastSavedProgressRef.current = "";
+    setPlayerProgress({ currentTime: resumeAt, duration: 0, state: -1 });
+    setPlayerFailed(false);
+    setShowPlayerControls(true);
+    setEpisode(ep);
+    setPage("player");
+  };
+
   const playDrama = (drama: Drama) => {
     const startId = seriesStartId(rows, drama);
     const first = rows.find((row) => row.id === startId) ?? drama;
     setSelected(drama);
-    setEpisode(first);
-    setPlayerFailed(false);
-    setPage("player");
+    launchEpisode(first, 0);
   };
 
   const openNav = (next: NavItem) => {
@@ -314,6 +335,29 @@ export function TvApp() {
   const currentIndex = episode ? currentGroup.findIndex((item) => item.id === episode.id) : -1;
   const nextEpisode = autoNext && currentIndex >= 0 && currentIndex < currentGroup.length - 1 ? currentGroup[currentIndex + 1] : null;
   const videoId = episode ? extractYouTubeId(episode.youtube) : null;
+
+  useEffect(() => {
+    if (page !== "details" || !selected) {
+      setDetailResume(null);
+      return;
+    }
+    let active = true;
+    void (async () => {
+      for (const ep of currentGroup) {
+        const id = extractYouTubeId(ep.youtube);
+        if (!id) continue;
+        const saved = await getTvPlaybackProgress(id);
+        if (!active) return;
+        if (saved && saved.currentTime > 5) {
+          setDetailResume({ episode: ep, seconds: saved.currentTime, duration: saved.duration });
+          return;
+        }
+      }
+      if (active) setDetailResume(null);
+    })();
+    return () => { active = false; };
+  }, [page, selected?.id, currentGroup]);
+
   const cardWidth = Math.max(220, Math.min(360, Math.round((width - 320) / 5)));
   const gridCols = Math.max(1, Math.floor((width - 210) / (cardWidth + 14)));
   const gridRowStride = Math.round(cardWidth * 0.5625) + 82;
@@ -495,7 +539,7 @@ export function TvApp() {
               <View style={styles.infoCard}>
                 <Text style={styles.infoCardTitle}>APPEARANCE & DATA</Text>
                 <SettingRow icon="save-outline" label="Data saver (lighter artwork)" value={dataSaver ? "On" : "Off"} onPress={() => { const next = !dataSaver; setDataSaver(next); void AsyncStorage.setItem("ctv.tv.dataSaver", next ? "1" : "0"); }} scrollIds="settingsScroll" />
-                <SettingRow icon="trash-outline" label="Clear watch history" value={historyCleared ? "Cleared" : "Remove saved history"} onPress={() => { void clearHistory().then(() => setHistoryCleared(true)); }} scrollIds="settingsScroll" />
+                <SettingRow icon="trash-outline" label="Clear watch history" value={historyCleared ? "Cleared" : "Remove saved history"} onPress={() => { void clearHistory().then(async () => { const ids = Array.from(new Set(rows.map((r) => extractYouTubeId(r.youtube)).filter((id): id is string => !!id))); await Promise.all(ids.map((id) => clearTvPlaybackProgress(id))); setHistoryCleared(true); }); }} scrollIds="settingsScroll" />
               </View>
               <View style={styles.infoCard}>
                 <Text style={styles.infoCardTitle}>CATALOGUE & UPDATES</Text>
@@ -540,28 +584,86 @@ export function TvApp() {
                   </View>
                 </View>
               </View>
-              {currentGroup.length > 1 ? <Shelf title="Episodes" scrollId="rail:episodes" items={currentGroup} cardWidth={cardWidth} pageScrollId="detailsScroll" episodeCounts={episodeCounts} onSelect={(ep) => { setEpisode(ep); setPlayerFailed(false); setPage("player"); }} onPlay={(ep) => { setEpisode(ep); setPlayerFailed(false); setPage("player"); }} compact showKb={showKb} /> : null}
+              {detailResume ? (
+                <View style={styles.resumeCard}>
+                  {detailResume.episode.image ? <Image source={{ uri: detailResume.episode.image }} style={styles.resumeImage} resizeMode="cover" /> : <View style={styles.resumeImage} />}
+                  <View style={styles.resumeCopy}>
+                    <Text style={styles.resumeEyebrow}>CONTINUE WATCHING</Text>
+                    <Text style={styles.resumeTitle} numberOfLines={1}>{displayTitle(detailResume.episode)}</Text>
+                    <View style={styles.resumeTrack}>
+                      <View style={[styles.resumeFill, { width: `${detailResume.duration > 0 ? Math.max(0, Math.min(100, detailResume.seconds / detailResume.duration * 100)) : 0}%` }]} />
+                    </View>
+                    <Text style={styles.resumeTime}>{formatPlayerTime(detailResume.seconds)} watched</Text>
+                  </View>
+                  <ActionButton label="Resume" icon="play" primary onPress={() => launchEpisode(detailResume.episode, detailResume.seconds)} showKb={showKb} />
+                  <ActionButton label="Start Over" icon="refresh" onPress={() => { const id = extractYouTubeId(detailResume.episode.youtube); if (id) void clearTvPlaybackProgress(id); launchEpisode(detailResume.episode, 0); }} showKb={showKb} />
+                </View>
+              ) : null}
+              {currentGroup.length > 1 ? <Shelf title="Episodes" scrollId="rail:episodes" items={currentGroup} cardWidth={cardWidth} pageScrollId="detailsScroll" episodeCounts={episodeCounts} onSelect={(ep) => launchEpisode(ep, 0)} onPlay={(ep) => launchEpisode(ep, 0)} compact showKb={showKb} /> : null}
             </ScrollView>
           ) : null}
 
           {page === "player" && selected && episode ? (
             <View style={styles.playerPage}>
-              <View style={styles.playerTop}>
-                <TvPress
-                  focusKey="playerBack"
-                  autoFocus
-                  showKb={showKb}
-                  onPress={() => setPage("details")}
-                  style={styles.backButton}
-                  focusedStyle={styles.focused}
-                >
-                  <Ionicons name="arrow-back" size={20} color={color.text} />
-                  <Text style={styles.actionText}>Back</Text>
-                </TvPress>
-                <Text style={styles.playerHeading} numberOfLines={1}>{displayTitle(selected)}{episode.episode ? ` · Episode ${episode.episode}` : ""}</Text>
-              </View>
               <View style={styles.playerFrame}>
-                {videoId && !playerFailed ? <Player key={videoId} videoId={videoId} onError={() => setPlayerFailed(true)} onEnded={() => { if (nextEpisode) { setEpisode(nextEpisode); setPlayerFailed(false); } }} /> : <View style={styles.playerError}><Ionicons name="logo-youtube" size={44} color="#FF5252" /><Text style={styles.sectionTitle}>Playback unavailable here</Text><Text style={styles.bodyText}>Try another episode or check the YouTube link.</Text><ActionButton label="Back to episodes" icon="arrow-back" onPress={() => setPage("details")} autoFocus={false} showKb={showKb} />{videoId ? <ActionButton label="Watch on YouTube" icon="logo-youtube" onPress={() => void openInYouTube(videoId)} autoFocus showKb={showKb} /> : null}</View>}
+                {videoId && !playerFailed ? (
+                  <Player
+                    ref={playerRef}
+                    key={videoId}
+                    videoId={videoId}
+                    onReady={() => {
+                      setShowPlayerControls(true);
+                      const seconds = pendingResumeSecondsRef.current;
+                      if (seconds > 0) {
+                        pendingResumeSecondsRef.current = 0;
+                        setTimeout(() => playerRef.current?.seekBy(seconds), 700);
+                      }
+                    }}
+                    onProgress={(progress) => {
+                      setPlayerProgress(progress);
+                      if (videoId && progress.currentTime > 0 && progress.duration > 0) {
+                        const bucket = Math.floor(progress.currentTime / 5);
+                        const saveKey = `${videoId}:${bucket}`;
+                        if (saveKey !== lastSavedProgressRef.current) {
+                          lastSavedProgressRef.current = saveKey;
+                          void saveTvPlaybackProgress(videoId, progress.currentTime, progress.duration);
+                        }
+                      }
+                    }}
+                    onError={() => setPlayerFailed(true)}
+                    onEnded={() => { if (nextEpisode) launchEpisode(nextEpisode, 0); }}
+                  />
+                ) : (
+                  <View style={styles.playerError}>
+                    <Ionicons name="logo-youtube" size={44} color="#FF5252" />
+                    <Text style={styles.sectionTitle}>Playback unavailable here</Text>
+                    <Text style={styles.bodyText}>Try another episode or check the YouTube link.</Text>
+                    <ActionButton label="Back to episodes" icon="arrow-back" onPress={() => setPage("details")} autoFocus={false} showKb={showKb} />
+                    {videoId ? <ActionButton label="Watch on YouTube" icon="logo-youtube" onPress={() => void openInYouTube(videoId)} autoFocus showKb={showKb} /> : null}
+                  </View>
+                )}
+                {showPlayerControls && videoId && !playerFailed ? (
+                  <View style={styles.playerOverlayControls} pointerEvents="box-none">
+                    <View style={styles.playerMenuTop}>
+                      <Text style={styles.playerHeading} numberOfLines={1}>{displayTitle(selected)}{episode.episode ? ` · Episode ${episode.episode}` : ""}</Text>
+                      <PlayerMenuButton label="EPISODES" icon="list" onPress={() => setPage("details")} showKb={showKb} />
+                    </View>
+                    <View style={styles.playerBottomControls}>
+                      <View style={styles.playerProgressRow}>
+                        <Text style={styles.playerTime}>{formatPlayerTime(playerProgress.currentTime)}</Text>
+                        <View style={styles.playerProgressTrack}>
+                          <View style={[styles.playerProgressFill, { width: `${playerProgress.duration > 0 ? Math.max(0, Math.min(100, playerProgress.currentTime / playerProgress.duration * 100)) : 0}%` as `${number}%` }]} />
+                        </View>
+                        <Text style={styles.playerTime}>{formatPlayerTime(playerProgress.duration)}</Text>
+                      </View>
+                      <View style={styles.playerActionsRow}>
+                        <PlayerMenuButton label="BACK 10s" icon="play-back" onPress={() => playerRef.current?.seekBy(-10)} showKb={showKb} />
+                        <PlayerMenuButton label={playerProgress.state === 1 ? "PAUSE" : "PLAY"} icon={playerProgress.state === 1 ? "pause" : "play"} onPress={() => playerRef.current?.playPause()} preferred showKb={showKb} />
+                        <PlayerMenuButton label="FORWARD 10s" icon="play-forward" onPress={() => playerRef.current?.seekBy(10)} showKb={showKb} />
+                      </View>
+                    </View>
+                  </View>
+                ) : null}
               </View>
               <ScrollView
                 horizontal
@@ -571,9 +673,9 @@ export function TvApp() {
                 ref={(r) => { if (r) tvScrollables.set("playerRail", { ref: r, kind: "scroll", axis: "x" }); }}
               >
                 {nextEpisode ? (
-                  <ActionButton label="Next episode" icon="play-forward" onPress={() => { setEpisode(nextEpisode); setPlayerFailed(false); }} showKb={showKb} />
+                  <ActionButton label="Next episode" icon="play-forward" onPress={() => launchEpisode(nextEpisode, 0)} showKb={showKb} />
                 ) : null}
-                {currentGroup.map((ep, i) => <EpisodeButton key={ep.id} episode={ep} number={i + 1} index={i} selected={episode.id === ep.id} onPress={() => { setEpisode(ep); setPlayerFailed(false); }} showKb={showKb} />)}
+                {currentGroup.map((ep, i) => <EpisodeButton key={ep.id} episode={ep} number={i + 1} index={i} selected={episode.id === ep.id} onPress={() => launchEpisode(ep, 0)} showKb={showKb} />)}
               </ScrollView>
             </View>
           ) : null}
@@ -756,6 +858,26 @@ function NavButton({ label, icon, active, autoFocus, onPress, showKb }: { label:
     >
       <Ionicons name={icon} size={22} color={active || focused ? TV_GOLD : color.muted} />
       <Text style={[styles.navText, (active || focused) && styles.navTextLit]}>{label}</Text>
+    </Pressable>
+  );
+}
+
+function PlayerMenuButton({ label, icon, onPress, preferred = false, showKb }: { label: string; icon: keyof typeof Ionicons.glyphMap; onPress: () => void; preferred?: boolean; showKb?: boolean }) {
+  const [focused, setFocused] = useState(false);
+  const tv = useTvItem(`player:${label}`, { onFocusCb: () => setFocused(true), onBlurCb: () => setFocused(false) });
+  return (
+    <Pressable
+      ref={tv.ref}
+      focusable
+      disabled={showKb}
+      {...tvFocusProps(!!preferred && !showKb)}
+      onFocus={tv.onFocus}
+      onBlur={() => tv.onBlur()}
+      onPress={onPress}
+      style={[styles.playerControl, focused && styles.focused]}
+    >
+      <Ionicons name={icon} size={19} color={focused ? TV_GOLD : "#FFF"} />
+      <Text style={[styles.playerControlText, focused && styles.actionTextLit]}>{label}</Text>
     </Pressable>
   );
 }
@@ -1050,6 +1172,24 @@ const styles = StyleSheet.create({
   playerHint: { color: color.dim, fontSize: 11 },
   playerFrame: { flex: 1, minHeight: 0, backgroundColor: "#000", borderRadius: 0, overflow: "hidden" },
   playerError: { flex: 1, alignItems: "center", justifyContent: "center", gap: 12 },
+  playerOverlayControls: { position: "absolute", top: 0, left: 0, right: 0, bottom: 0, justifyContent: "space-between", padding: 12 },
+  playerMenuTop: { flexDirection: "row", alignItems: "center", gap: 16, padding: 12, borderRadius: 10, backgroundColor: "rgba(0,0,0,0.72)" },
+  playerBottomControls: { alignSelf: "center", width: "82%", padding: 16, gap: 12, borderRadius: 12, backgroundColor: "rgba(0,0,0,0.88)", borderWidth: 1, borderColor: "rgba(255,255,255,0.22)" },
+  playerProgressRow: { flexDirection: "row", alignItems: "center", gap: 12 },
+  playerProgressTrack: { flex: 1, height: 5, borderRadius: 3, backgroundColor: "rgba(255,255,255,0.35)", overflow: "hidden" },
+  playerProgressFill: { height: 5, backgroundColor: "#F00", borderRadius: 3 },
+  playerTime: { color: "#fff", fontFamily: font.bold, fontSize: 12, minWidth: 46, textAlign: "center" },
+  playerActionsRow: { flexDirection: "row", justifyContent: "center", gap: 12 },
+  playerControl: { minHeight: 42, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8, paddingHorizontal: 14, borderRadius: 9, borderWidth: 1, borderColor: "rgba(255,255,255,0.35)", backgroundColor: "rgba(0,0,0,0.78)" },
+  playerControlText: { color: "#fff", fontFamily: font.bold, fontSize: 12 },
+  resumeCard: { flexDirection: "row", alignItems: "center", gap: 14, padding: 14, borderRadius: 12, borderWidth: 1, borderColor: "rgba(216,177,90,0.30)", backgroundColor: "#111713" },
+  resumeImage: { width: 190, height: 107, borderRadius: 8, backgroundColor: "#000" },
+  resumeCopy: { flex: 1, gap: 7 },
+  resumeEyebrow: { color: TV_GOLD, fontFamily: font.bold, fontSize: 10, letterSpacing: 1.2 },
+  resumeTitle: { color: "#fff", fontFamily: font.bold, fontSize: 17 },
+  resumeTrack: { height: 5, borderRadius: 3, overflow: "hidden", backgroundColor: "rgba(255,255,255,0.22)" },
+  resumeFill: { height: 5, backgroundColor: "#E11B22" },
+  resumeTime: { color: color.muted, fontSize: 11 },
   episodeScroll: { flexGrow: 0, height: 96 },
   episodeRail: { gap: 10, paddingVertical: 10, paddingHorizontal: 18, alignItems: "center" },
   episodeChip: { width: 250, height: 76, flexDirection: "row", alignItems: "center", gap: 10, padding: 8, borderRadius: 9, backgroundColor: "#171B18", borderWidth: 1, borderColor: color.line },

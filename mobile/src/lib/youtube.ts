@@ -9,6 +9,10 @@
  *     referrer; on web the iframe carries referrerPolicy explicitly.
  *  2. On old Android WebViews the embed can still fail, so every player screen keeps a visible
  *     "Watch on YouTube" escape hatch.
+ *
+ * The document also bridges the official IFrame API to React Native (ready, progress, errors)
+ * and exposes seekBy / seekTo / playPause commands. That is what drives the TV overlay controls
+ * without needing a native TV fork or useTVEventHandler.
  */
 
 import { Linking, Platform } from "react-native";
@@ -21,46 +25,13 @@ export function youtubeThumbnailUrl(videoId: string, quality: "mqdefault" | "hqd
   return `https://i.ytimg.com/vi/${videoId}/${quality}.jpg`;
 }
 
-/**
- * Listens for the real YouTube iframe events (enablejsapi=1) and reports them to the
- * React Native WebView bridge. `onError`/`onHttpError` only see navigation failures, so
- * without this a YouTube-side failure (error 153, bad referrer) leaves a black screen.
- * The timeout is a second net: some old TV WebViews never emit onReady at all.
- */
-export const playerMonitorScript = `(function () {
-  var ready = false;
-  function send(msg) {
-    try {
-      if (window.ReactNativeWebView && typeof window.ReactNativeWebView.postMessage === "function") {
-        window.ReactNativeWebView.postMessage(msg);
-      }
-    } catch (e) {}
-  }
-  window.addEventListener("message", function (event) {
-    var origin = String((event && event.origin) || "");
-    if (origin.indexOf("youtube.com") < 0) return;
-    var data = event && event.data;
-    if (typeof data === "string") {
-      try { data = JSON.parse(data); } catch (e) { return; }
-    }
-    if (!data || typeof data !== "object") return;
-    var name = String(data.event || "");
-    if (name === "onReady" || (name === "infoDelivery" && data.info && data.info.playerState >= 1)) {
-      if (!ready) { ready = true; send("yt:ready"); }
-    } else if (name === "onStateChange" && data.info === 0) {
-      send("yt:ended");
-    } else if (name === "onError") {
-      send("yt:error:" + String(data.info || "unknown"));
-    }
-  });
-  setTimeout(function () { if (!ready) send("yt:timeout"); }, 10000);
-})();`;
-
 export function embedUrl(videoId: string, opts?: { autoplay?: boolean; origin?: string }): string {
   const params = new URLSearchParams({
     rel: "0",
     playsinline: "1",
     enablejsapi: "1",
+    controls: "1",
+    fs: "0",
     origin: opts?.origin ?? ORIGIN,
   });
   if (opts?.autoplay) params.set("autoplay", "1");
@@ -86,19 +57,67 @@ export function playerHtml(videoId: string): string {
     <meta name="referrer" content="strict-origin-when-cross-origin" />
     <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1" />
     <style>
-      html, body { margin: 0; padding: 0; height: 100%; background: #000; overflow: hidden; }
-      iframe { position: absolute; top: 0; left: 0; width: 100%; height: 100%; border: 0; }
+      html, body { margin: 0; padding: 0; width: 100%; height: 100%; background: #000; overflow: hidden; }
+      #player { position: absolute; inset: 0; width: 100%; height: 100%; }
+      #player > div, iframe { display: block; width: 100% !important; height: 100% !important; border: 0; }
+      body { position: relative; }
     </style>
   </head>
   <body>
-    <iframe
-      src="${src}"
-      title="Episode player"
-      allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
-      allowfullscreen
-      referrerpolicy="strict-origin-when-cross-origin"
-      frameborder="0"
-    ></iframe>
+    <div id="player"></div>
+    <script>
+      (function () {
+        var player = null;
+        var ready = false;
+        var src = ${JSON.stringify(src)};
+        function send(type, extra) {
+          try {
+            if (window.ReactNativeWebView) {
+              window.ReactNativeWebView.postMessage(JSON.stringify(Object.assign({ type: type }, extra || {})));
+            }
+          } catch (_) {}
+        }
+        window.__ctvPlayerCommand = function (command, value) {
+          if (!ready || !player) return;
+          try {
+            if (command === "seekBy") player.seekTo(Math.max(0, player.getCurrentTime() + Number(value || 0)), true);
+            if (command === "seekTo") player.seekTo(Math.max(0, Math.min(player.getDuration() || 0, Number(value || 0))), true);
+            if (command === "playPause") {
+              if (player.getPlayerState() === YT.PlayerState.PLAYING) player.pauseVideo();
+              else player.playVideo();
+            }
+          } catch (_) {}
+        };
+        window.onYouTubeIframeAPIReady = function () {
+          player = new YT.Player("player", {
+            videoId: ${JSON.stringify(videoId)},
+            playerVars: { autoplay: 1, controls: 1, disablekb: 0, cc_load_policy: 0, rel: 0, playsinline: 1, fs: 0, enablejsapi: 1, origin: ${JSON.stringify(ORIGIN)} },
+            events: {
+              onReady: function () {
+                ready = true;
+                send("ready");
+                setInterval(function () {
+                  if (!ready || !player) return;
+                  try {
+                    send("progress", {
+                      currentTime: player.getCurrentTime() || 0,
+                      duration: player.getDuration() || 0,
+                      state: player.getPlayerState()
+                    });
+                  } catch (_) {}
+                }, 1000);
+              },
+              onStateChange: function (event) { send("state", { state: event.data }); },
+              onError: function (event) { send("error", { code: event.data }); }
+            }
+          });
+        };
+        var tag = document.createElement("script");
+        tag.src = "https://www.youtube.com/iframe_api";
+        document.head.appendChild(tag);
+        setTimeout(function () { if (!ready) send("error", { code: "timeout" }); }, 12000);
+      })();
+    </script>
   </body>
 </html>`;
 }

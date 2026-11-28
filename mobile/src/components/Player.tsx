@@ -1,40 +1,80 @@
+import { forwardRef, useCallback, useImperativeHandle, useMemo, useRef } from "react";
 import { StyleSheet } from "react-native";
-import { WebView } from "react-native-webview";
+import { WebView, WebViewMessageEvent } from "react-native-webview";
 import { SITE_ORIGIN } from "../lib/api";
-import { openInYouTube, playerHtml, playerMonitorScript } from "../lib/youtube";
+import { openInYouTube, playerHtml } from "../lib/youtube";
+
+export type PlayerProgress = { currentTime: number; duration: number; state: number };
+export type PlayerHandle = {
+  seekBy: (seconds: number) => void;
+  seekTo: (seconds: number) => void;
+  playPause: () => void;
+};
+
+type Props = {
+  videoId: string;
+  onError?: (message?: string) => void;
+  onProgress?: (progress: PlayerProgress) => void;
+  onReady?: () => void;
+  onEnded?: () => void;
+};
 
 /**
- * Native player: the official YouTube embed inside a WebView.
- *
- * The document's base URL is the site origin so the request carries a real Referer
- * (YouTube refuses playback without one — player error 153), and navigations away from the
- * embed are handed to the YouTube app instead of hijacking the player surface.
+ * Official YouTube IFrame player with a small React Native bridge. The bridge powers the
+ * on-screen TV controls (play/pause, ±10s seek, progress, resume) without a native TV fork.
  */
-export function Player({ videoId, onError, onEnded }: { videoId: string; onError?: (message?: string) => void; onEnded?: () => void }) {
-  const handleMessage = (event: { nativeEvent: { data?: string } }) => {
-    const data = String(event.nativeEvent.data || "");
-    if (data === "yt:ready") return;
-    if (data === "yt:ended") {
-      onEnded?.();
-      return;
-    }
-    if (data.indexOf("yt:error:") === 0 || data === "yt:timeout") {
-      onError?.(data);
+export const Player = forwardRef<PlayerHandle, Props>(function Player(
+  { videoId, onError, onProgress, onReady, onEnded }, forwardedRef
+) {
+  const webViewRef = useRef<WebView>(null);
+  const source = useMemo(() => ({ html: playerHtml(videoId), baseUrl: SITE_ORIGIN }), [videoId]);
+
+  const command = useCallback((name: string, value?: number) => {
+    const payload = JSON.stringify(name);
+    const amount = value == null ? "undefined" : String(value);
+    webViewRef.current?.injectJavaScript(
+      `window.__ctvPlayerCommand && window.__ctvPlayerCommand(${payload}, ${amount}); true;`
+    );
+  }, []);
+
+  useImperativeHandle(forwardedRef, () => ({
+    seekBy: (seconds) => command("seekBy", seconds),
+    seekTo: (seconds) => command("seekTo", seconds),
+    playPause: () => command("playPause"),
+  }), [command]);
+
+  const handleMessage = (event: WebViewMessageEvent) => {
+    try {
+      const message = JSON.parse(event.nativeEvent.data);
+      if (message.type === "ready") onReady?.();
+      else if (message.type === "progress") {
+        onProgress?.({
+          currentTime: Number(message.currentTime) || 0,
+          duration: Number(message.duration) || 0,
+          state: Number(message.state) || 0,
+        });
+      } else if (message.type === "state" && Number(message.state) === 0) {
+        onEnded?.();
+      } else if (message.type === "error") onError?.(`YouTube player error ${message.code}`);
+    } catch {
+      // Ignore unrelated messages from the embedded document.
     }
   };
 
   return (
     <WebView
+      ref={webViewRef}
       style={styles.webview}
-      source={{ html: playerHtml(videoId), baseUrl: SITE_ORIGIN }}
+      focusable={false}
+      source={source}
       originWhitelist={["https://*", "http://*"]}
       javaScriptEnabled
       domStorageEnabled
-      allowsFullscreenVideo
+      allowsFullscreenVideo={false}
+      scrollEnabled={false}
       allowsInlineMediaPlayback
       mediaPlaybackRequiresUserAction={false}
       setSupportMultipleWindows={false}
-      injectedJavaScriptBeforeContentLoaded={playerMonitorScript}
       onMessage={handleMessage}
       onError={() => onError?.()}
       onHttpError={() => onError?.()}
@@ -48,7 +88,7 @@ export function Player({ videoId, onError, onEnded }: { videoId: string; onError
       }}
     />
   );
-}
+});
 
 const styles = StyleSheet.create({
   webview: { flex: 1, backgroundColor: "#000" },
