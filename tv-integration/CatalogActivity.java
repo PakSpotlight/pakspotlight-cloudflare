@@ -60,10 +60,12 @@ public final class CatalogActivity extends Activity {
     private List<String> catalogCategories;
     private SectionAdapter catalogAdapter;
     private TextView status;
+    private TextView archiveCount;
     private LinearLayout sidebar;
     private ScrollView sidebarScroll;
     private FrameLayout heroPanel;
     private int heroHeightPx;
+    private ImageView heroBackdrop;
     private ImageView heroImage;
     private TextView heroTitle;
     private TextView heroUrdu;
@@ -114,13 +116,26 @@ public final class CatalogActivity extends Activity {
         root.setPadding(dp(24), dp(16), dp(18), dp(10));
 
         LinearLayout header = new LinearLayout(this);
-        header.setOrientation(LinearLayout.VERTICAL);
-        header.addView(text("CLASSIC TV PAKISTAN", 25, Color.WHITE, true),
-                new LinearLayout.LayoutParams(-1, dp(34)));
+        header.setOrientation(LinearLayout.HORIZONTAL);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        TextView appName = text("CLASSIC TV PAKISTAN", 23, Color.WHITE, true);
+        header.addView(appName, new LinearLayout.LayoutParams(-2, dp(34)));
+        TextView tag = text("FEATURED IN THE ARCHIVE", 10, GOLD, true);
+        tag.setPadding(dp(10), dp(4), dp(10), dp(4));
+        tag.setBackground(border(false));
+        LinearLayout.LayoutParams tagParams = new LinearLayout.LayoutParams(-2, dp(26));
+        tagParams.leftMargin = dp(14);
+        header.addView(tag, tagParams);
         status = text("PAKISTANI DRAMA ARCHIVE", 11, GOLD, true);
-        status.setLetterSpacing(0.16f);
-        header.addView(status, new LinearLayout.LayoutParams(-1, dp(25)));
-        root.addView(header, new LinearLayout.LayoutParams(-1, dp(62)));
+        status.setLetterSpacing(0.12f);
+        LinearLayout.LayoutParams statusParams = new LinearLayout.LayoutParams(-2, dp(26));
+        statusParams.leftMargin = dp(18);
+        header.addView(status, statusParams);
+        archiveCount = text("", 11, Color.LTGRAY, false);
+        LinearLayout.LayoutParams countParams = new LinearLayout.LayoutParams(-2, dp(26));
+        countParams.leftMargin = dp(14);
+        header.addView(archiveCount, countParams);
+        root.addView(header, new LinearLayout.LayoutParams(-1, dp(42)));
 
         LinearLayout body = new LinearLayout(this);
         body.setOrientation(LinearLayout.HORIZONTAL);
@@ -149,8 +164,12 @@ public final class CatalogActivity extends Activity {
         heroPanel.setFocusable(false);
         heroPanel.setBackground(border(false));
         heroPanel.setClipToOutline(true);
+        heroBackdrop = new ImageView(this);
+        heroBackdrop.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        heroBackdrop.setAlpha(0.42f);
+        heroPanel.addView(heroBackdrop, new FrameLayout.LayoutParams(-1, -1));
         heroImage = new ImageView(this);
-        heroImage.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        heroImage.setScaleType(ImageView.ScaleType.FIT_CENTER);
         heroPanel.addView(heroImage, new FrameLayout.LayoutParams(-1, -1));
 
         // Keep the dark gradient over the background only, not over the artwork.
@@ -170,26 +189,40 @@ public final class CatalogActivity extends Activity {
                 dp(copyWidth), -1, Gravity.LEFT | Gravity.CENTER_VERTICAL);
         heroPanel.addView(heroCopy, copyParams);
 
-        TextView eyebrow = text("FEATURED FROM THE ARCHIVE", 10, GOLD, true);
+        TextView eyebrow = text("FEATURED IN THE ARCHIVE", 10, GOLD, true);
         eyebrow.setLetterSpacing(0.14f);
         heroCopy.addView(eyebrow, new LinearLayout.LayoutParams(-1, dp(22)));
-        heroUrdu = text("", 17, GOLD, false);
-        heroUrdu.setTypeface(urduTypeface);
-        heroUrdu.setTextDirection(View.TEXT_DIRECTION_RTL);
-        heroUrdu.setGravity(Gravity.RIGHT | Gravity.CENTER_VERTICAL);
-        heroUrdu.setIncludeFontPadding(true);
-        heroUrdu.setLineSpacing(dp(3), 1.0f);
-        heroCopy.addView(heroUrdu, new LinearLayout.LayoutParams(-1, dp(48)));
         heroTitle = text("Classic Pakistani Dramas", 26, Color.WHITE, true);
         heroTitle.setMaxLines(2);
         heroCopy.addView(heroTitle, new LinearLayout.LayoutParams(-1, dp(58)));
+        heroUrdu = text("", 17, GOLD, false);
+        heroUrdu.setTypeface(urduTypeface);
+        heroUrdu.setTextDirection(View.TEXT_DIRECTION_RTL);
+        heroUrdu.setGravity(Gravity.LEFT | Gravity.CENTER_VERTICAL);
+        heroUrdu.setIncludeFontPadding(true);
+        heroUrdu.setLineSpacing(dp(3), 1.0f);
+        heroCopy.addView(heroUrdu, new LinearLayout.LayoutParams(-1, dp(48)));
         heroDescription = text("Discover memorable Pakistani dramas from the archive.", 13, Color.WHITE, false);
         heroDescription.setMaxLines(3);
         heroDescription.setLineSpacing(dp(2), 1.0f);
         LinearLayout.LayoutParams descriptionParams = new LinearLayout.LayoutParams(-1, dp(54));
         descriptionParams.bottomMargin = dp(4);
-        heroCopy.addView(heroDescription, descriptionParams);
-        heroPlay = text("▶   WATCH NOW", 13, Color.BLACK, true);
+        heroCopy.addView(heroDescription, descriptionParams);        android.view.View.OnKeyListener downToCatalog = (v, keyCode, event) -> {
+            if (keyCode == android.view.KeyEvent.KEYCODE_DPAD_DOWN
+                    && event.getAction() == android.view.KeyEvent.ACTION_DOWN) {
+                focusFirstCatalogCard();
+                return true;
+            }
+            return false;
+        };
+        LinearLayout heroActions = new LinearLayout(this);
+        heroActions.setOrientation(LinearLayout.HORIZONTAL);
+        heroActions.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout.LayoutParams actionsParams = new LinearLayout.LayoutParams(-1, dp(42));
+        actionsParams.topMargin = dp(5);
+        heroCopy.addView(heroActions, actionsParams);
+
+        heroPlay = text("▶  PLAY", 13, Color.BLACK, true);
         heroPlay.setGravity(Gravity.CENTER);
         heroPlay.setBackground(border(true));
         heroPlay.setBackgroundTintList(android.content.res.ColorStateList.valueOf(GOLD));
@@ -198,17 +231,32 @@ public final class CatalogActivity extends Activity {
         heroPlay.setOnClickListener(v -> {
             if (catalogRows != null && !catalogRows.isEmpty()) selected(catalogRows.get(0));
         });
-        heroPlay.setOnKeyListener((v, keyCode, event) -> {
-            if (keyCode == android.view.KeyEvent.KEYCODE_DPAD_DOWN
-                    && event.getAction() == android.view.KeyEvent.ACTION_DOWN) {
-                focusFirstCatalogCard();
-                return true;
-            }
-            return false;
+        heroPlay.setOnKeyListener(downToCatalog);
+        heroActions.addView(heroPlay, new LinearLayout.LayoutParams(dp(140), dp(42)));
+
+        TextView heroMyList = text("☆  MY LIST", 13, Color.WHITE, true);
+        heroMyList.setGravity(Gravity.CENTER);
+        heroMyList.setBackground(border(false));
+        heroMyList.setFocusable(true);
+        heroMyList.setClickable(true);
+        heroMyList.setOnClickListener(v -> showMyList());
+        heroMyList.setOnKeyListener(downToCatalog);
+        LinearLayout.LayoutParams myListParams = new LinearLayout.LayoutParams(dp(140), dp(42));
+        myListParams.leftMargin = dp(10);
+        heroActions.addView(heroMyList, myListParams);
+
+        TextView heroDetails = text("ⓘ  DETAILS", 13, Color.WHITE, true);
+        heroDetails.setGravity(Gravity.CENTER);
+        heroDetails.setBackground(border(false));
+        heroDetails.setFocusable(true);
+        heroDetails.setClickable(true);
+        heroDetails.setOnClickListener(v -> {
+            if (catalogRows != null && !catalogRows.isEmpty()) showDetails(catalogRows.get(0));
         });
-        LinearLayout.LayoutParams playParams = new LinearLayout.LayoutParams(dp(170), dp(42));
-        playParams.topMargin = dp(5);
-        heroCopy.addView(heroPlay, playParams);
+        heroDetails.setOnKeyListener(downToCatalog);
+        LinearLayout.LayoutParams detailsParams = new LinearLayout.LayoutParams(dp(140), dp(42));
+        detailsParams.leftMargin = dp(10);
+        heroActions.addView(heroDetails, detailsParams);
         // A controlled banner height keeps the first content rail visible on
         // 720p and 1080p televisions. Never derive height from full screen width.
         float screenHeightDp = getResources().getDisplayMetrics().heightPixels
@@ -238,14 +286,11 @@ public final class CatalogActivity extends Activity {
         if (sidebar == null) return;
         sidebar.removeAllViews();
         addNavItem("Home");
-        addNavItem("Latest Dramas");
-        if (catalogCategories != null) {
-            for (String category : catalogCategories) {
-                if (category == null || category.trim().isEmpty()
-                        || "Home".equals(category) || "Latest Dramas".equals(category)) continue;
-                addNavItem(category);
-            }
-        }
+        addNavItem("Browse");
+        addNavItem("My List");
+        addNavItem("Update app");
+        addNavItem("Update catalogue");
+        addNavItem("About");
         updateNavStyles();
     }
 
@@ -260,6 +305,24 @@ public final class CatalogActivity extends Activity {
         params.bottomMargin = dp(7);
         sidebar.addView(item, params);
         item.setOnClickListener(v -> {
+            if ("About".equals(label)) {
+                showAbout();
+                return;
+            }
+            if ("Update app".equals(label)) {
+                openReleases();
+                return;
+            }
+            if ("Update catalogue".equals(label)) {
+                selectedNav = "Home";
+                status.setText("UPDATING CATALOGUE...");
+                loadCatalog();
+                return;
+            }
+            if ("My List".equals(label)) {
+                showMyList();
+                return;
+            }
             selectedNav = label;
             renderCatalog();
         });
@@ -268,6 +331,50 @@ public final class CatalogActivity extends Activity {
             else updateNavStyles();
         });
         item.setTag(label);
+    }
+
+    private void showAbout() {
+        String version = "unknown";
+        try {
+            version = getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
+        } catch (Exception ignored) {
+        }
+        int count = catalogRows == null ? 0 : catalogRows.size();
+        new android.app.AlertDialog.Builder(this)
+                .setTitle("Classic TV Pakistan")
+                .setMessage("SmartTube TV edition\nVersion " + version
+                        + "\n" + count + " archive entries\nPlayback powered by SmartTube")
+                .setPositiveButton("OK", null)
+                .show();
+    }
+
+    private void openReleases() {
+        try {
+            startActivity(new android.content.Intent(android.content.Intent.ACTION_VIEW,
+                    android.net.Uri.parse("https://github.com/PakSpotlight/pakspotlight-cloudflare/releases")));
+        } catch (Exception e) {
+            android.widget.Toast.makeText(this, "Could not open the releases page", android.widget.Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    private void showMyList() {
+        new android.app.AlertDialog.Builder(this)
+                .setTitle("My List")
+                .setMessage("Saved titles are not stored in this TV catalogue yet. Use YouTube Watch Later for saved videos.")
+                .setPositiveButton("OK", null)
+                .show();
+    }
+
+    private void showDetails(Drama d) {
+        String body = d.title;
+        if (!d.urdu.isEmpty()) body += "\n" + d.urdu;
+        if (!d.year.isEmpty()) body += "\n" + d.year;
+        if (!d.description.isEmpty()) body += "\n\n" + d.description;
+        new android.app.AlertDialog.Builder(this)
+                .setTitle("Title details")
+                .setMessage(body)
+                .setPositiveButton("OK", null)
+                .show();
     }
 
     private void updateNavStyles() {
@@ -292,6 +399,8 @@ public final class CatalogActivity extends Activity {
                 : featured.description);
         String image = preferredThumbnail(featured);
         Glide.with(this).load(image).centerCrop().dontAnimate()
+                .diskCacheStrategy(DiskCacheStrategy.ALL).into(heroBackdrop);
+        Glide.with(this).load(image).dontTransform().dontAnimate()
                 .diskCacheStrategy(DiskCacheStrategy.ALL).into(heroImage);
         heroPlay.setOnClickListener(v -> selected(featured));
     }
@@ -500,6 +609,9 @@ public final class CatalogActivity extends Activity {
     private void renderCatalog() {
         showingSeriesPage = false;
         catalogScrollY = 0;
+        if (archiveCount != null) {
+            archiveCount.setText((catalogRows == null ? 0 : catalogRows.size()) + " archive entries");
+        }
         boolean showHero = "Home".equals(selectedNav) || "Latest Dramas".equals(selectedNav);
         heroPanel.setVisibility(showHero ? View.VISIBLE : View.GONE);
         updateHero();
@@ -514,6 +626,11 @@ public final class CatalogActivity extends Activity {
             }
         } else if ("Latest Dramas".equals(selectedNav)) {
             sections.add(new Section("Latest Dramas", catalogRows, false));
+        } else if ("Browse".equals(selectedNav)) {
+            for (String category : catalogCategories) {
+                List<Drama> matches = rowsForCategory(category);
+                if (!matches.isEmpty()) sections.add(new Section(category, matches, true));
+            }
         } else {
             List<Drama> matches = rowsForCategory(selectedNav);
             if (!matches.isEmpty()) sections.add(new Section(selectedNav, matches, true));

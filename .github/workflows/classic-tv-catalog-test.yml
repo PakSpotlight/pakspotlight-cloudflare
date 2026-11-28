@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build-catalog-test:
@@ -17,7 +17,7 @@ jobs:
       - name: Check out Classic TV Pakistan integration
         uses: actions/checkout@v5
         with:
-          ref: rebuild/android-tv-kotlin
+          ref: ${{ github.ref_name }}
           path: classic-tv
 
       - name: Check out SmartTube source and required modules
@@ -92,3 +92,22 @@ jobs:
           path: smarttube/test-output/*
           if-no-files-found: error
           retention-days: 14
+
+      - name: Publish signed APK release
+        working-directory: smarttube/test-output
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          APK_NAME="ClassicTVPakistanTV-SmartTube-v107.apk"
+          cp ClassicTVPakistan-Catalog-Test.apk "$APK_NAME"
+          sha256sum "$APK_NAME" > SHA256SUMS.txt
+          TAG="tv-smarttube-v107"
+          REPO="$GITHUB_REPOSITORY"
+          if gh release view "$TAG" --repo "$REPO" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$APK_NAME" SHA256SUMS.txt --repo "$REPO" --clobber
+          else
+            gh release create "$TAG" "$APK_NAME" SHA256SUMS.txt --repo "$REPO" \
+              --title "Classic TV Pakistan TV (SmartTube) - v1.0.7 style UI" \
+              --notes "SmartTube playback engine. v1.0.7-style top bar, cinematic hero with Play / My List / Details, and requested side menu. Based on 20 Nov home fixes."
+          fi
