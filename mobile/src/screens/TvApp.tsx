@@ -1,4 +1,8 @@
 import { Ionicons } from "@expo/vector-icons";
+import AsyncStorage from "@react-native-async-storage/async-storage";
+import Constants from "expo-constants";
+import { activateKeepAwakeAsync, deactivateKeepAwake } from "expo-keep-awake";
+import { LinearGradient } from "expo-linear-gradient";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   BackHandler,
@@ -24,10 +28,11 @@ import {
   titleKey,
 } from "../lib/dramas";
 import { openInYouTube } from "../lib/youtube";
+import { clearHistory, recordWatch } from "../lib/storage";
 import { color, font } from "../theme";
 
-type TvPage = "home" | "browse" | "library" | "info" | "details" | "player";
-type NavItem = "home" | "browse" | "library" | "info";
+type TvPage = "home" | "browse" | "library" | "settings" | "details" | "player";
+type NavItem = "home" | "browse" | "library" | "settings";
 
 const TV_SAFE = 34;
 const TV_GOLD = "#D8B15A";
@@ -122,16 +127,16 @@ function tvScrollIntoView(itemRef: any, scrollIds: string | string[] | undefined
 
 function useTvItem(
   focusKey: string,
-  opts?: { scrollIds?: string | string[]; itemIndex?: number; onFocus?: () => void; onBlur?: () => void },
+  opts?: { scrollIds?: string | string[]; itemIndex?: number; onFocusCb?: () => void; onBlurCb?: () => void },
 ) {
   const ref = useRef<any>(null);
   const onFocus = () => {
     tvLastFocusedKey = focusKey;
-    opts?.onFocus?.();
+    opts?.onFocusCb?.();
     tvScrollIntoView(ref, opts?.scrollIds, opts?.itemIndex);
   };
   const onBlur = () => {
-    opts?.onBlur?.();
+    opts?.onBlurCb?.();
   };
   return { ref, onFocus, onBlur };
 }
@@ -169,6 +174,31 @@ export function TvApp() {
   const [playerFailed, setPlayerFailed] = useState(false);
   const [showKb, setShowKb] = useState(false);
   const searchRef = useRef<any>(null);
+  const [heroIndex, setHeroIndex] = useState(0);
+  const [heroBackdrop, setHeroBackdrop] = useState<string | null>(null);
+  const [heroWide, setHeroWide] = useState(true);
+  const [dataSaver, setDataSaver] = useState(false);
+  const [autoNext, setAutoNext] = useState(true);
+  const [historyCleared, setHistoryCleared] = useState(false);
+
+  useEffect(() => {
+    void Promise.all([
+      AsyncStorage.getItem("ctv.tv.dataSaver"),
+      AsyncStorage.getItem("ctv.tv.autoNext"),
+    ]).then(([saver, next]) => {
+      if (saver === "1") setDataSaver(true);
+      if (next === "0") setAutoNext(false);
+    });
+  }, []);
+
+  useEffect(() => {
+    if (page !== "player") return;
+    const tag = "tv-player";
+    void activateKeepAwakeAsync(tag).catch(() => {});
+    if (episode) void recordWatch(episode, currentGroup.length).catch(() => {});
+    return () => { void deactivateKeepAwake(tag).catch(() => {}); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [page, episode?.id]);
 
   // Android TV's hardware Back key must follow the same screen stack as the on-screen Back button.
   useEffect(() => {
@@ -195,7 +225,24 @@ export function TvApp() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [page, detailsFrom, nav, showKb]);
 
-  const hero = heroCandidates[0] ?? series[0]?.[0] ?? null;
+  const heroItems = useMemo(() => {
+    const picks = heroCandidates.slice(0, 5);
+    return (picks.length ? picks : series.slice(0, 5).map((group) => group[0])).filter((x): x is Drama => !!x);
+  }, [heroCandidates, series]);
+  const hero = heroItems[heroIndex % Math.max(1, heroItems.length)] ?? null;
+
+  // Big-screen backdrop: YouTube maxres (1280x720) when available, otherwise the archive still.
+  useEffect(() => {
+    if (!hero) {
+      setHeroBackdrop(null);
+      return;
+    }
+    const id = extractYouTubeId(hero.youtube);
+    const wide = !!id && !dataSaver;
+    setHeroWide(wide);
+    setHeroBackdrop(wide ? `https://i.ytimg.com/vi/${id}/maxresdefault.jpg` : hero.image || null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [hero?.id, dataSaver]);
   const featured = useMemo(() => {
     const ids = catalog?.featuredIds ?? [];
     const picks = ids.map((id) => rows.find((row) => row.id === id)).filter((x): x is Drama => !!x);
@@ -255,6 +302,8 @@ export function TvApp() {
   };
 
   const currentGroup = selected ? groupFor(selected) : [];
+  const currentIndex = episode ? currentGroup.findIndex((item) => item.id === episode.id) : -1;
+  const nextEpisode = autoNext && currentIndex >= 0 && currentIndex < currentGroup.length - 1 ? currentGroup[currentIndex + 1] : null;
   const videoId = episode ? extractYouTubeId(episode.youtube) : null;
   const cardWidth = Math.max(142, Math.min(194, Math.round((width - 300) / 6)));
   const gridCols = Math.max(1, Math.floor((width - 210) / (cardWidth + 14)));
@@ -268,11 +317,10 @@ export function TvApp() {
             <Text style={styles.brandText}>CLASSIC TV<Text style={styles.brandPakistan}> PAKISTAN</Text></Text>
           </View>
           <View style={styles.navItems}>
-            <NavButton label="Home" icon="home-outline" active={nav === "home" && page !== "details"} autoFocus onPress={() => openNav("home")} />
+            <NavButton label="Home" icon="home-outline" active={nav === "home" && page !== "details"} autoFocus={page === "home" && !hero && !showKb} onPress={() => openNav("home")} />
             <NavButton label="Browse" icon="grid-outline" active={nav === "browse" || page === "details"} onPress={() => openNav("browse")} showKb={showKb} />
             <NavButton label="My List" icon="bookmark-outline" active={nav === "library"} onPress={() => openNav("library")} showKb={showKb} />
-            <NavButton label="Info" icon="information-circle-outline" active={page === "info"} onPress={() => openNav("info")} showKb={showKb} />
-            <NavButton label="Update" icon="refresh-outline" active={false} onPress={() => { void refresh(); setNav("home"); setPage("home"); }} showKb={showKb} />
+            <NavButton label="Settings" icon="settings-outline" active={page === "settings"} onPress={() => openNav("settings")} showKb={showKb} />
           </View>
           <View style={styles.sidebarFooter}>
             <Text style={styles.sidebarCaption}>THE ARCHIVE</Text>
@@ -283,7 +331,7 @@ export function TvApp() {
 
         <View style={[styles.main, page === "player" && styles.fullscreenMain]}>
           {page !== "player" ? <View style={styles.topline}>
-            <Text style={styles.pageLabel}>{page === "details" ? "TITLE DETAILS" : page === "browse" ? "EXPLORE THE ARCHIVE" : page === "library" ? "YOUR SAVED TITLES" : page === "info" ? "ABOUT CLASSIC TV PAKISTAN" : "CLASSIC TV PAKISTAN"}</Text>
+            <Text style={styles.pageLabel}>{page === "details" ? "TITLE DETAILS" : page === "browse" ? "EXPLORE THE ARCHIVE" : page === "library" ? "YOUR SAVED TITLES" : page === "settings" ? "SETTINGS" : "CLASSIC TV PAKISTAN"}</Text>
             <View style={styles.topRight}>
               <Text style={styles.countText}>{rows.length.toLocaleString()} archive entries</Text>
               <View style={styles.statusDot} />
@@ -298,28 +346,51 @@ export function TvApp() {
               showsVerticalScrollIndicator={false}
             >
               {hero ? (
-                <View style={[styles.hero, { minHeight: Math.min(320, height * 0.46) }]}>
-                  {hero.image ? <Image source={{ uri: hero.image }} style={styles.heroImage} resizeMode="cover" /> : null}
-                  <View style={styles.heroScrim} />
+                <View style={[styles.hero, { minHeight: Math.min(620, Math.max(360, height * 0.62)) }]}>
+                  {heroBackdrop ? (
+                    <>
+                      <Image source={{ uri: heroBackdrop }} style={styles.heroBackdropBlur} resizeMode="cover" blurRadius={18} />
+                      <Image
+                        source={{ uri: heroBackdrop }}
+                        style={styles.heroImage}
+                        resizeMode={heroWide ? "cover" : "contain"}
+                        onError={() => { if (heroBackdrop !== hero.image) { setHeroBackdrop(hero.image || null); setHeroWide(false); } }}
+                      />
+                    </>
+                  ) : null}
+                  <LinearGradient colors={["rgba(5,6,6,0.05)", "rgba(5,6,6,0.18)", "rgba(5,6,6,0.86)", "#050606"]} style={styles.heroScrim} />
                   <View style={styles.heroCopy}>
-                    <Text style={styles.eyebrow}>FROM THE CLASSIC ARCHIVE</Text>
+                    <Text style={styles.eyebrow}>FEATURED IN THE ARCHIVE</Text>
                     {hero.urdu ? <Text style={styles.urduTitle}>{hero.urdu}</Text> : null}
                     <Text style={styles.heroTitle} numberOfLines={2}>{displayTitle(hero)}</Text>
-                    <Text style={styles.heroMeta}>{[hero.year, hero.type, episodeCounts[hero.id] ? `${episodeCounts[hero.id]} episodes` : ""].filter(Boolean).join("  •  ")}</Text>
+                    <Text style={styles.heroMeta}>{[hero.year, hero.type, episodeCounts[hero.id] ? `${episodeCounts[hero.id]} episodes` : "", hero.writer ? `Written by ${hero.writer}` : ""].filter(Boolean).join("  •  ")}</Text>
+                    <Text style={styles.heroDescription} numberOfLines={2}>{hero.description || "A classic Pakistani television title from the archive."}</Text>
                     <View style={styles.actions}>
-                      <ActionButton label="Play" icon="play" primary autoFocus onPress={() => playDrama(hero)} />
-                      <ActionButton label="Details" icon="information-circle-outline" onPress={() => openDetails(hero)} showKb={showKb} />
+                      <ActionButton label="Play" icon="play" primary autoFocus={page === "home" && !!hero && !showKb} showKb={showKb} scrollIds="homeScroll" onPress={() => playDrama(hero)} />
+                      <ActionButton label={isSaved(hero) ? "In My List" : "My List"} icon={isSaved(hero) ? "bookmark" : "bookmark-outline"} showKb={showKb} scrollIds="homeScroll" onPress={() => { void toggleSaved(hero); }} />
+                      <ActionButton label="Details" icon="information-circle-outline" showKb={showKb} scrollIds="homeScroll" onPress={() => openDetails(hero)} />
                     </View>
+                  </View>
+                  <View style={styles.heroCarousel}>
+                    <TvPress focusKey="heroPrev" showKb={showKb} onPress={() => setHeroIndex((i) => (i - 1 + heroItems.length) % Math.max(1, heroItems.length))} style={styles.heroNavKey} focusedStyle={styles.heroNavKeyFocused}>
+                      <Ionicons name="chevron-back" size={20} color="#fff" />
+                    </TvPress>
+                    {heroItems.map((item, i) => (
+                      <TvPress key={item.id} focusKey={`heroDot:${i}`} showKb={showKb} onPress={() => setHeroIndex(i)} style={[styles.heroDot, i === heroIndex && styles.heroDotActive]} focusedStyle={styles.heroDotFocused} />
+                    ))}
+                    <TvPress focusKey="heroNext" showKb={showKb} onPress={() => setHeroIndex((i) => (i + 1) % Math.max(1, heroItems.length))} style={styles.heroNavKey} focusedStyle={styles.heroNavKeyFocused}>
+                      <Ionicons name="chevron-forward" size={20} color="#fff" />
+                    </TvPress>
                   </View>
                 </View>
               ) : (
                 <View style={styles.emptyHero}><Text style={styles.heroTitle}>{loading ? "Loading the archive…" : "Classic TV Pakistan"}</Text><Text style={styles.bodyText}>{error ?? "Browse the collection of classic Pakistani television."}</Text></View>
               )}
               {loading && !catalog ? <Text style={styles.bodyText}>Connecting to the archive…</Text> : null}
-              <Shelf title="Featured classics" subtitle="A selection from the archive" scrollId="rail:featured" items={featured} cardWidth={cardWidth} episodeCounts={episodeCounts} pageScrollId="homeScroll" onSelect={openDetails} onPlay={playDrama} />
+              <Shelf title="Featured classics" subtitle="A selection from the archive" scrollId="rail:featured" items={featured} cardWidth={cardWidth} episodeCounts={episodeCounts} pageScrollId="homeScroll" onSelect={openDetails} onPlay={playDrama} showKb={showKb} />
               {categories.map((cat) => {
                 const items = series.filter((group) => group[0]?.type === cat).slice(0, 14).map((group) => group[0]);
-                return items.length ? <Shelf key={cat} title={cat} scrollId={`rail:${cat}`} items={items} cardWidth={cardWidth} episodeCounts={episodeCounts} pageScrollId="homeScroll" onSelect={openDetails} onPlay={playDrama} /> : null;
+                return items.length ? <Shelf key={cat} title={cat} scrollId={`rail:${cat}`} items={items} cardWidth={cardWidth} episodeCounts={episodeCounts} pageScrollId="homeScroll" onSelect={openDetails} onPlay={playDrama} showKb={showKb} /> : null;
               })}
               {error && !catalog ? <ActionButton label="Retry loading archive" icon="refresh" onPress={refresh} showKb={showKb} /> : null}
             </ScrollView>
@@ -359,7 +430,7 @@ export function TvApp() {
                 contentContainerStyle={styles.chips}
                 ref={(r) => { if (r) tvScrollables.set("chips", { ref: r, kind: "scroll", axis: "x" }); }}
               >
-                <FilterButton label="All" active={!category} autoFocus onPress={() => setCategory(null)} showKb={showKb} />
+                <FilterButton label="All" active={!category} onPress={() => setCategory(null)} showKb={showKb} />
                 {categories.map((cat) => <FilterButton key={cat} label={cat} active={category === cat} onPress={() => setCategory(category === cat ? null : cat)} showKb={showKb} />)}
               </ScrollView>
               <FlatList
@@ -394,22 +465,33 @@ export function TvApp() {
             </View>
           ) : null}
 
-          {page === "info" ? (
-            <View style={styles.infoPage}>
-              <View style={styles.infoMark}><Ionicons name="play" size={30} color="#000" /></View>
-              <Text style={styles.infoTitle}>Classic TV Pakistan</Text>
-              <Text style={styles.infoSubtitle}>Your archive of classic Pakistani television</Text>
-              <View style={styles.infoCard}>
-                <Text style={styles.infoCardTitle}>About this app</Text>
-                <Text style={styles.bodyText}>Browse classic dramas, explore programme details, save titles to My List, and watch episodes through their available YouTube playback links.</Text>
+          {page === "settings" ? (
+            <ScrollView
+              ref={(r) => { if (r) tvScrollables.set("settingsScroll", { ref: r, kind: "scroll", axis: "y" }); }}
+              style={styles.pageScroll}
+              contentContainerStyle={styles.settingsContent}
+            >
+              <View style={styles.settingsHead}>
+                <View style={styles.infoMark}><Ionicons name="settings-outline" size={28} color="#000" /></View>
+                <View><Text style={styles.infoTitle}>Settings</Text><Text style={styles.infoSubtitle}>Classic TV Pakistan · TV edition {Constants.expoConfig?.version ?? "1.0.5"}</Text></View>
               </View>
               <View style={styles.infoCard}>
-                <Text style={styles.infoCardTitle}>Archive status</Text>
-                <Text style={styles.bodyText}>{loading ? "Checking catalogue…" : error ? `Catalogue message: ${error}` : `${rows.length.toLocaleString()} archive entries available`}</Text>
-                {catalog?.stale ? <Text style={styles.offline}>Showing saved catalogue data while offline.</Text> : null}
+                <Text style={styles.infoCardTitle}>PLAYBACK</Text>
+                <SettingRow icon="play-forward-outline" label="Autoplay next episode" value={autoNext ? "On" : "Off"} autoFocus onPress={() => { const next = !autoNext; setAutoNext(next); void AsyncStorage.setItem("ctv.tv.autoNext", next ? "1" : "0"); }} scrollIds="settingsScroll" />
+                <SettingRow icon="archive-outline" label="Video source" value="YouTube · data saver supports lighter artwork" onPress={() => {}} scrollIds="settingsScroll" />
               </View>
-              {showKb ? null : <ActionButton label={loading ? "Updating…" : "Update catalogue"} icon="refresh" primary onPress={() => { void refresh(); }} autoFocus />}
-            </View>
+              <View style={styles.infoCard}>
+                <Text style={styles.infoCardTitle}>APPEARANCE & DATA</Text>
+                <SettingRow icon="save-outline" label="Data saver (lighter artwork)" value={dataSaver ? "On" : "Off"} onPress={() => { const next = !dataSaver; setDataSaver(next); void AsyncStorage.setItem("ctv.tv.dataSaver", next ? "1" : "0"); }} scrollIds="settingsScroll" />
+                <SettingRow icon="trash-outline" label="Clear watch history" value={historyCleared ? "Cleared" : "Remove saved history"} onPress={() => { void clearHistory().then(() => setHistoryCleared(true)); }} scrollIds="settingsScroll" />
+              </View>
+              <View style={styles.infoCard}>
+                <Text style={styles.infoCardTitle}>CATALOGUE & UPDATES</Text>
+                <SettingRow icon="refresh-outline" label="Update catalogue" value={loading ? "Updating…" : "Fetch latest archive"} onPress={() => { void refresh(); }} scrollIds="settingsScroll" />
+                <SettingRow icon="information-circle-outline" label="About this TV app" value={`${rows.length.toLocaleString()} archive entries`} onPress={() => {}} scrollIds="settingsScroll" />
+              </View>
+              <Text style={styles.bodyText}>Remote: arrows move · OK selects · Back goes to the previous screen.</Text>
+            </ScrollView>
           ) : null}
 
           {page === "library" ? (
@@ -419,7 +501,7 @@ export function TvApp() {
               contentContainerStyle={styles.grid}
             >
               {library.map((drama, i) => (
-                <PosterTile key={drama.id} drama={drama} width={cardWidth} episodeCount={episodeCounts[drama.id] ?? 1} scrollId="libraryScroll" index={i} autoFocus={i === 0 && library.length > 0} onPress={() => openDetails(drama)} onPlay={() => playDrama(drama)} />
+                <PosterTile key={drama.id} drama={drama} width={cardWidth} episodeCount={episodeCounts[drama.id] ?? 1} scrollId="libraryScroll" index={i} autoFocus={i === 0 && library.length > 0} showKb={showKb} onPress={() => openDetails(drama)} onPlay={() => playDrama(drama)} />
               ))}
               {!library.length ? <View style={styles.emptyState}><Ionicons name="bookmark-outline" size={38} color={color.muted} /><Text style={styles.sectionTitle}>Your list is empty</Text><Text style={styles.bodyText}>Open a title and choose “My List” to save it here.</Text><ActionButton label="Browse archive" icon="grid-outline" autoFocus onPress={() => openNav("browse")} showKb={showKb} /></View> : null}
             </ScrollView>
@@ -446,7 +528,7 @@ export function TvApp() {
                   </View>
                 </View>
               </View>
-              {currentGroup.length > 1 ? <Shelf title="Episodes" scrollId="rail:episodes" items={currentGroup} cardWidth={cardWidth} pageScrollId="detailsScroll" episodeCounts={episodeCounts} onSelect={(ep) => { setEpisode(ep); setPlayerFailed(false); setPage("player"); }} onPlay={(ep) => { setEpisode(ep); setPlayerFailed(false); setPage("player"); }} compact /> : null}
+              {currentGroup.length > 1 ? <Shelf title="Episodes" scrollId="rail:episodes" items={currentGroup} cardWidth={cardWidth} pageScrollId="detailsScroll" episodeCounts={episodeCounts} onSelect={(ep) => { setEpisode(ep); setPlayerFailed(false); setPage("player"); }} onPlay={(ep) => { setEpisode(ep); setPlayerFailed(false); setPage("player"); }} compact showKb={showKb} /> : null}
             </ScrollView>
           ) : null}
 
@@ -467,7 +549,7 @@ export function TvApp() {
                 <Text style={styles.playerHeading} numberOfLines={1}>{displayTitle(selected)}{episode.episode ? ` · Episode ${episode.episode}` : ""}</Text>
               </View>
               <View style={styles.playerFrame}>
-                {videoId && !playerFailed ? <Player key={videoId} videoId={videoId} onError={() => setPlayerFailed(true)} /> : <View style={styles.playerError}><Ionicons name="logo-youtube" size={44} color="#FF5252" /><Text style={styles.sectionTitle}>Playback unavailable here</Text><Text style={styles.bodyText}>Try another episode or check the YouTube link.</Text><ActionButton label="Back to episodes" icon="arrow-back" onPress={() => setPage("details")} autoFocus showKb={showKb} />{videoId ? <ActionButton label="Watch on YouTube" icon="logo-youtube" onPress={() => void openInYouTube(videoId)} showKb={showKb} /> : null}</View>}
+                {videoId && !playerFailed ? <Player key={videoId} videoId={videoId} onError={() => setPlayerFailed(true)} /> : <View style={styles.playerError}><Ionicons name="logo-youtube" size={44} color="#FF5252" /><Text style={styles.sectionTitle}>Playback unavailable here</Text><Text style={styles.bodyText}>Try another episode or check the YouTube link.</Text><ActionButton label="Back to episodes" icon="arrow-back" onPress={() => setPage("details")} autoFocus={false} showKb={showKb} />{videoId ? <ActionButton label="Watch on YouTube" icon="logo-youtube" onPress={() => void openInYouTube(videoId)} showKb={showKb} /> : null}</View>}
               </View>
               <ScrollView
                 horizontal
@@ -475,6 +557,9 @@ export function TvApp() {
                 contentContainerStyle={styles.episodeRail}
                 ref={(r) => { if (r) tvScrollables.set("playerRail", { ref: r, kind: "scroll", axis: "x" }); }}
               >
+                {nextEpisode ? (
+                  <ActionButton label="Next episode" icon="play-forward" onPress={() => { setEpisode(nextEpisode); setPlayerFailed(false); }} showKb={showKb} />
+                ) : null}
                 {currentGroup.map((ep, i) => <EpisodeButton key={ep.id} episode={ep} number={i + 1} index={i} selected={episode.id === ep.id} onPress={() => { setEpisode(ep); setPlayerFailed(false); }} showKb={showKb} />)}
               </ScrollView>
             </View>
@@ -619,9 +704,32 @@ function TvPress({
 
 /* ============== nav/sidebar/buttons/tiles ============== */
 
+function SettingRow({ icon, label, value, onPress, autoFocus, scrollIds }: { icon: keyof typeof Ionicons.glyphMap; label: string; value: string; onPress: () => void; autoFocus?: boolean; scrollIds?: string }) {
+  const [focused, setFocused] = useState(false);
+  const tv = useTvItem(`setting:${label}`, { scrollIds, onFocusCb: () => setFocused(true), onBlurCb: () => setFocused(false) });
+  return (
+    <Pressable
+      ref={tv.ref}
+      focusable
+      {...tvFocusProps(!!autoFocus)}
+      onFocus={tv.onFocus}
+      onBlur={tv.onBlur}
+      onPress={onPress}
+      style={[styles.settingRow, focused && styles.focused]}
+    >
+      <Ionicons name={icon} size={20} color={focused ? TV_GOLD : color.muted} />
+      <View style={styles.settingRowCopy}>
+        <Text style={styles.settingRowLabel}>{label}</Text>
+        <Text style={styles.settingRowValue}>{value}</Text>
+      </View>
+      <Ionicons name="chevron-forward" size={18} color={focused ? TV_GOLD : color.dim} />
+    </Pressable>
+  );
+}
+
 function NavButton({ label, icon, active, autoFocus, onPress, showKb }: { label: string; icon: keyof typeof Ionicons.glyphMap; active: boolean; autoFocus?: boolean; onPress: () => void; showKb?: boolean }) {
   const [focused, setFocused] = useState(false);
-  const tv = useTvItem(`nav:${label}`);
+  const tv = useTvItem(`nav:${label}`, { onFocusCb: () => setFocused(true), onBlurCb: () => setFocused(false) });
   return (
     <Pressable
       ref={tv.ref}
@@ -639,10 +747,10 @@ function NavButton({ label, icon, active, autoFocus, onPress, showKb }: { label:
   );
 }
 
-function ActionButton({ label, icon, primary = false, onPress, autoFocus, showKb }: { label: string; icon: keyof typeof Ionicons.glyphMap; primary?: boolean; onPress: () => void; autoFocus?: boolean; showKb?: boolean }) {
+function ActionButton({ label, icon, primary = false, onPress, autoFocus, showKb, scrollIds = "homeScroll" }: { label: string; icon: keyof typeof Ionicons.glyphMap; primary?: boolean; onPress: () => void; autoFocus?: boolean; showKb?: boolean; scrollIds?: string | string[] }) {
   const [focused, setFocused] = useState(false);
   const iconColor: ColorValue = primary ? "#000" : color.text;
-  const tv = useTvItem(`action:${label}`);
+  const tv = useTvItem(`action:${label}`, { onFocusCb: () => setFocused(true), onBlurCb: () => setFocused(false), scrollIds });
   return (
     <Pressable
       ref={tv.ref}
@@ -662,7 +770,7 @@ function ActionButton({ label, icon, primary = false, onPress, autoFocus, showKb
 
 function FilterButton({ label, active, autoFocus, onPress, showKb }: { label: string; active: boolean; autoFocus?: boolean; onPress: () => void; showKb?: boolean }) {
   const [focused, setFocused] = useState(false);
-  const tv = useTvItem(`chip:${label}`, { scrollIds: "chips" });
+  const tv = useTvItem(`chip:${label}`, { scrollIds: "chips", onFocusCb: () => setFocused(true), onBlurCb: () => setFocused(false) });
   return (
     <Pressable
       ref={tv.ref}
@@ -681,7 +789,7 @@ function FilterButton({ label, active, autoFocus, onPress, showKb }: { label: st
 
 function EpisodeButton({ episode, number, index, selected, onPress, showKb }: { episode: Drama; number: number; index: number; selected: boolean; onPress: () => void; showKb?: boolean }) {
   const [focused, setFocused] = useState(false);
-  const tv = useTvItem(`ep:${episode.id}`, { scrollIds: ["playerRail"], itemIndex: index });
+  const tv = useTvItem(`ep:${episode.id}`, { scrollIds: ["playerRail"], itemIndex: index, onFocusCb: () => setFocused(true), onBlurCb: () => setFocused(false) });
   return (
     <Pressable
       ref={tv.ref}
@@ -699,7 +807,7 @@ function EpisodeButton({ episode, number, index, selected, onPress, showKb }: { 
   );
 }
 
-function Shelf({ title, subtitle, scrollId, items, cardWidth, episodeCounts, pageScrollId, onSelect, onPlay, compact = false }: {
+function Shelf({ title, subtitle, scrollId, items, cardWidth, episodeCounts, pageScrollId, onSelect, onPlay, compact = false, showKb }: {
   title: string;
   subtitle?: string;
   scrollId: string;
@@ -710,6 +818,7 @@ function Shelf({ title, subtitle, scrollId, items, cardWidth, episodeCounts, pag
   onSelect: (drama: Drama) => void;
   onPlay: (drama: Drama) => void;
   compact?: boolean;
+  showKb?: boolean;
 }) {
   if (!items.length) return null;
   return (
@@ -734,6 +843,7 @@ function Shelf({ title, subtitle, scrollId, items, cardWidth, episodeCounts, pag
             onPress={() => onSelect(drama)}
             onPlay={() => onPlay(drama)}
             compact={compact}
+            showKb={showKb}
           />
         ))}
       </ScrollView>
@@ -741,7 +851,7 @@ function Shelf({ title, subtitle, scrollId, items, cardWidth, episodeCounts, pag
   );
 }
 
-function PosterTile({ drama, width, episodeCount, onPress, onPlay, compact = false, scrollId, scrollIds, index, autoFocus }: {
+function PosterTile({ drama, width, episodeCount, onPress, onPlay, compact = false, scrollId, scrollIds, index, autoFocus, showKb }: {
   drama: Drama;
   width: number;
   episodeCount: number;
@@ -752,13 +862,15 @@ function PosterTile({ drama, width, episodeCount, onPress, onPlay, compact = fal
   scrollIds?: string[];
   index?: number;
   autoFocus?: boolean;
+  showKb?: boolean;
 }) {
   const [focused, setFocused] = useState(false);
-  const tv = useTvItem(`poster:${drama.id}`, { scrollIds: scrollIds ?? scrollId, itemIndex: index });
+  const tv = useTvItem(`poster:${drama.id}`, { scrollIds: scrollIds ?? scrollId, itemIndex: index, onFocusCb: () => setFocused(true), onBlurCb: () => setFocused(false) });
   return (
     <Pressable
       ref={tv.ref}
       focusable
+      disabled={showKb}
       {...tvFocusProps(!!autoFocus)}
       onFocus={tv.onFocus}
       onBlur={() => tv.onBlur()}
@@ -808,14 +920,22 @@ const styles = StyleSheet.create({
   statusDot: { width: 7, height: 7, borderRadius: 4, backgroundColor: TV_GOLD },
   pageScroll: { flex: 1 },
   homeContent: { paddingBottom: 40, gap: 22 },
-  hero: { overflow: "hidden", borderRadius: 18, backgroundColor: "#141816", justifyContent: "flex-end" },
-  heroImage: { ...StyleSheet.absoluteFillObject, width: "100%", height: "100%", opacity: 0.64 },
-  heroScrim: { ...StyleSheet.absoluteFillObject, backgroundColor: "rgba(0,0,0,0.34)" },
-  heroCopy: { padding: 28, maxWidth: 650, gap: 9 },
+  hero: { overflow: "hidden", borderRadius: 20, backgroundColor: "#141816", justifyContent: "flex-end", borderWidth: 1, borderColor: "rgba(216,177,90,0.25)" },
+  heroBackdropBlur: { ...StyleSheet.absoluteFillObject, width: "100%", height: "100%", opacity: 0.55 },
+  heroImage: { ...StyleSheet.absoluteFillObject, width: "100%", height: "100%", opacity: 0.92 },
+  heroScrim: { ...StyleSheet.absoluteFillObject },
+  heroCopy: { padding: 36, maxWidth: 760, gap: 10 },
   eyebrow: { color: TV_GOLD, fontFamily: font.bold, fontSize: 11, letterSpacing: 1.7 },
-  urduTitle: { color: "#fff", fontSize: 22, lineHeight: 42 },
-  heroTitle: { color: "#fff", fontFamily: font.black, fontSize: 36, lineHeight: 42 },
-  heroMeta: { color: "#D3D8D4", fontFamily: font.medium, fontSize: 14, marginTop: 2 },
+  urduTitle: { color: "#fff", fontFamily: font.urdu, fontSize: 24, lineHeight: 48, textShadowColor: "rgba(0,0,0,0.8)", textShadowRadius: 6 },
+  heroTitle: { color: "#fff", fontFamily: font.black, fontSize: 52, lineHeight: 58, textShadowColor: "rgba(0,0,0,0.8)", textShadowRadius: 8 },
+  heroMeta: { color: "#E7EAE7", fontFamily: font.medium, fontSize: 16, marginTop: 4 },
+  heroDescription: { color: "#D3D8D4", fontFamily: font.body, fontSize: 16, lineHeight: 24, maxWidth: 640 },
+  heroCarousel: { position: "absolute", right: 28, bottom: 26, flexDirection: "row", alignItems: "center", gap: 8 },
+  heroNavKey: { width: 40, height: 40, borderRadius: 20, alignItems: "center", justifyContent: "center", backgroundColor: "rgba(0,0,0,0.45)" },
+  heroNavKeyFocused: { borderWidth: 3, borderColor: TV_GOLD, backgroundColor: "rgba(216,177,90,0.3)" },
+  heroDot: { width: 10, height: 10, borderRadius: 5, backgroundColor: "rgba(255,255,255,0.42)" },
+  heroDotActive: { backgroundColor: TV_GOLD, width: 26 },
+  heroDotFocused: { borderWidth: 3, borderColor: "#fff", transform: [{ scale: 1.2 }] },
   actions: { flexDirection: "row", flexWrap: "wrap", gap: 12, marginTop: 10 },
   actionButton: { minHeight: 48, minWidth: 124, borderRadius: 10, paddingHorizontal: 20, gap: 9, flexDirection: "row", alignItems: "center", justifyContent: "center", backgroundColor: "#202522", borderWidth: 1, borderColor: "rgba(255,255,255,0.16)" },
   actionPrimary: { backgroundColor: "#fff", borderColor: "#fff" },
@@ -868,6 +988,12 @@ const styles = StyleSheet.create({
   infoSubtitle: { color: color.muted, fontFamily: font.medium, fontSize: 16 },
   infoCard: { width: "100%", gap: 8, padding: 18, borderRadius: 12, borderWidth: 1, borderColor: color.line, backgroundColor: "#101311" },
   infoCardTitle: { color: color.text, fontFamily: font.bold, fontSize: 18 },
+  settingsContent: { paddingBottom: 40, gap: 18, maxWidth: 860 },
+  settingsHead: { flexDirection: "row", alignItems: "center", gap: 18, paddingBottom: 4 },
+  settingRow: { minHeight: 66, flexDirection: "row", alignItems: "center", gap: 16, paddingHorizontal: 14, paddingVertical: 10, borderRadius: 10, borderWidth: 1, borderColor: "transparent" },
+  settingRowCopy: { flex: 1, gap: 4 },
+  settingRowLabel: { color: color.text, fontFamily: font.bold, fontSize: 17 },
+  settingRowValue: { color: color.dim, fontSize: 13 },
   detailContent: { paddingBottom: 32, gap: 22 },
   detailHero: { flexDirection: "row", gap: 28, minHeight: 280, alignItems: "center" },
   detailImage: { width: 210, height: 290, borderRadius: 12, backgroundColor: color.surfaceAlt },
