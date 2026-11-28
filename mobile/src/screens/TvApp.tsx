@@ -307,7 +307,7 @@ export function TvApp() {
   const videoId = episode ? extractYouTubeId(episode.youtube) : null;
   const cardWidth = Math.max(142, Math.min(194, Math.round((width - 300) / 6)));
   const gridCols = Math.max(1, Math.floor((width - 210) / (cardWidth + 14)));
-  const gridRowStride = Math.round(cardWidth * 1.36) + 84;
+  const gridRowStride = Math.round(cardWidth * 0.5625) + 82;
 
   return (
     <View style={[styles.screen, page === "player" && styles.fullscreenScreen]}>
@@ -331,7 +331,10 @@ export function TvApp() {
 
         <View style={[styles.main, page === "player" && styles.fullscreenMain]}>
           {page !== "player" ? <View style={styles.topline}>
-            <Text style={styles.pageLabel}>{page === "details" ? "TITLE DETAILS" : page === "browse" ? "EXPLORE THE ARCHIVE" : page === "library" ? "YOUR SAVED TITLES" : page === "settings" ? "SETTINGS" : "CLASSIC TV PAKISTAN"}</Text>
+            <View style={styles.toplineLeft}>
+              <Text style={[styles.pageLabel, page === "home" && styles.appName]}>{page === "details" ? "TITLE DETAILS" : page === "browse" ? "EXPLORE THE ARCHIVE" : page === "library" ? "YOUR SAVED TITLES" : page === "settings" ? "SETTINGS" : "CLASSIC TV PAKISTAN"}</Text>
+              {page === "home" ? <Text style={styles.appTag}>FEATURED IN THE ARCHIVE</Text> : null}
+            </View>
             <View style={styles.topRight}>
               <Text style={styles.countText}>{rows.length.toLocaleString()} archive entries</Text>
               <View style={styles.statusDot} />
@@ -360,9 +363,8 @@ export function TvApp() {
                   ) : null}
                   <LinearGradient colors={["rgba(5,6,6,0.05)", "rgba(5,6,6,0.18)", "rgba(5,6,6,0.86)", "#050606"]} style={styles.heroScrim} />
                   <View style={styles.heroCopy}>
-                    <Text style={styles.eyebrow}>FEATURED IN THE ARCHIVE</Text>
-                    {hero.urdu ? <Text style={styles.urduTitle}>{hero.urdu}</Text> : null}
                     <Text style={styles.heroTitle} numberOfLines={2}>{displayTitle(hero)}</Text>
+                    {hero.urdu ? <Text style={styles.urduTitle}>{hero.urdu}</Text> : null}
                     <Text style={styles.heroMeta}>{[hero.year, hero.type, episodeCounts[hero.id] ? `${episodeCounts[hero.id]} episodes` : "", hero.writer ? `Written by ${hero.writer}` : ""].filter(Boolean).join("  •  ")}</Text>
                     <Text style={styles.heroDescription} numberOfLines={2}>{hero.description || "A classic Pakistani television title from the archive."}</Text>
                     <View style={styles.actions}>
@@ -880,8 +882,9 @@ function PosterTile({ drama, width, episodeCount, onPress, onPlay, compact = fal
       accessibilityLabel={displayTitle(drama)}
       style={({ pressed }) => [styles.posterTile, { width }, focused && styles.posterFocused, pressed && styles.pressed]}
     >
-      <View style={[styles.posterFrame, { height: Math.round(width * 1.36) }, !focused && styles.posterDimmed]}>
+      <View style={[styles.posterFrame, { height: Math.round(width * 0.5625) }, !focused && styles.posterDimmed]}>
         {drama.image ? <Image source={{ uri: drama.image }} style={[styles.poster, focused && styles.posterLit]} resizeMode="cover" /> : <View style={styles.posterFallback}><Ionicons name="film-outline" size={30} color={focused ? TV_GOLD : color.dim} /></View>}
+        <View style={styles.youtubeMark}><Ionicons name="logo-youtube" size={16} color="#FF0033" /></View>
         {episodeCount > 1 ? <View style={styles.posterBadge}><Text style={styles.badgeText}>{episodeCount} EPS</Text></View> : null}
       </View>
       <Text style={[styles.posterTitle, focused && styles.posterTitleLit]} numberOfLines={2}>{displayTitle(drama)}</Text>
@@ -915,6 +918,9 @@ const styles = StyleSheet.create({
   fullscreenMain: { flex: 1, minWidth: 0, padding: 0, margin: 0 },
   topline: { height: 34, flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginBottom: 14 },
   pageLabel: { color: color.muted, fontFamily: font.bold, fontSize: 12, letterSpacing: 1.5 },
+  toplineLeft: { flexDirection: "row", alignItems: "center", gap: 16 },
+  appName: { color: "#fff", fontFamily: font.black, fontSize: 21, letterSpacing: 0.6 },
+  appTag: { color: TV_GOLD, fontFamily: font.bold, fontSize: 11, letterSpacing: 1.4, paddingHorizontal: 10, paddingVertical: 5, borderRadius: 6, borderWidth: 1, borderColor: "rgba(216,177,90,0.4)", backgroundColor: "rgba(216,177,90,0.1)" },
   topRight: { flexDirection: "row", alignItems: "center", gap: 9 },
   countText: { color: color.dim, fontSize: 12 },
   statusDot: { width: 7, height: 7, borderRadius: 4, backgroundColor: TV_GOLD },
@@ -958,6 +964,7 @@ const styles = StyleSheet.create({
   posterTile: { borderRadius: 12, padding: 4, gap: 7, borderWidth: 2, borderColor: "transparent" },
   posterFrame: { borderRadius: 9, overflow: "hidden", backgroundColor: color.surfaceAlt },
   poster: { width: "100%", height: "100%" },
+  youtubeMark: { position: "absolute", left: 8, bottom: 8, width: 28, height: 20, borderRadius: 5, backgroundColor: "rgba(0,0,0,0.78)", alignItems: "center", justifyContent: "center" },
   posterFallback: { flex: 1, alignItems: "center", justifyContent: "center" },
   posterBadge: { position: "absolute", left: 8, top: 8, paddingHorizontal: 8, paddingVertical: 4, borderRadius: 5, backgroundColor: "rgba(0,0,0,0.82)" },
   badgeText: { color: "#fff", fontFamily: font.bold, fontSize: 10 },
