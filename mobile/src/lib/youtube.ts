@@ -16,6 +16,46 @@ import { SITE_ORIGIN } from "./api";
 
 const ORIGIN = SITE_ORIGIN;
 
+/** YouTube's own thumbnail endpoints — the archive rows are YouTube uploads. */
+export function youtubeThumbnailUrl(videoId: string, quality: "mqdefault" | "hqdefault" | "maxresdefault" = "mqdefault"): string {
+  return `https://i.ytimg.com/vi/${videoId}/${quality}.jpg`;
+}
+
+/**
+ * Listens for the real YouTube iframe events (enablejsapi=1) and reports them to the
+ * React Native WebView bridge. `onError`/`onHttpError` only see navigation failures, so
+ * without this a YouTube-side failure (error 153, bad referrer) leaves a black screen.
+ * The timeout is a second net: some old TV WebViews never emit onReady at all.
+ */
+export const playerMonitorScript = `(function () {
+  var ready = false;
+  function send(msg) {
+    try {
+      if (window.ReactNativeWebView && typeof window.ReactNativeWebView.postMessage === "function") {
+        window.ReactNativeWebView.postMessage(msg);
+      }
+    } catch (e) {}
+  }
+  window.addEventListener("message", function (event) {
+    var origin = String((event && event.origin) || "");
+    if (origin.indexOf("youtube.com") < 0) return;
+    var data = event && event.data;
+    if (typeof data === "string") {
+      try { data = JSON.parse(data); } catch (e) { return; }
+    }
+    if (!data || typeof data !== "object") return;
+    var name = String(data.event || "");
+    if (name === "onReady" || (name === "infoDelivery" && data.info && data.info.playerState >= 1)) {
+      if (!ready) { ready = true; send("yt:ready"); }
+    } else if (name === "onStateChange" && data.info === 0) {
+      send("yt:ended");
+    } else if (name === "onError") {
+      send("yt:error:" + String(data.info || "unknown"));
+    }
+  });
+  setTimeout(function () { if (!ready) send("yt:timeout"); }, 10000);
+})();`;
+
 export function embedUrl(videoId: string, opts?: { autoplay?: boolean; origin?: string }): string {
   const params = new URLSearchParams({
     rel: "0",

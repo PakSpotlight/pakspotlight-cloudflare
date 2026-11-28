@@ -1,7 +1,7 @@
 import { StyleSheet } from "react-native";
 import { WebView } from "react-native-webview";
 import { SITE_ORIGIN } from "../lib/api";
-import { openInYouTube, playerHtml } from "../lib/youtube";
+import { openInYouTube, playerHtml, playerMonitorScript } from "../lib/youtube";
 
 /**
  * Native player: the official YouTube embed inside a WebView.
@@ -10,7 +10,19 @@ import { openInYouTube, playerHtml } from "../lib/youtube";
  * (YouTube refuses playback without one — player error 153), and navigations away from the
  * embed are handed to the YouTube app instead of hijacking the player surface.
  */
-export function Player({ videoId, onError }: { videoId: string; onError?: (message?: string) => void }) {
+export function Player({ videoId, onError, onEnded }: { videoId: string; onError?: (message?: string) => void; onEnded?: () => void }) {
+  const handleMessage = (event: { nativeEvent: { data?: string } }) => {
+    const data = String(event.nativeEvent.data || "");
+    if (data === "yt:ready") return;
+    if (data === "yt:ended") {
+      onEnded?.();
+      return;
+    }
+    if (data.indexOf("yt:error:") === 0 || data === "yt:timeout") {
+      onError?.(data);
+    }
+  };
+
   return (
     <WebView
       style={styles.webview}
@@ -22,6 +34,8 @@ export function Player({ videoId, onError }: { videoId: string; onError?: (messa
       allowsInlineMediaPlayback
       mediaPlaybackRequiresUserAction={false}
       setSupportMultipleWindows={false}
+      injectedJavaScriptBeforeContentLoaded={playerMonitorScript}
+      onMessage={handleMessage}
       onError={() => onError?.()}
       onHttpError={() => onError?.()}
       onShouldStartLoadWithRequest={(request) => {

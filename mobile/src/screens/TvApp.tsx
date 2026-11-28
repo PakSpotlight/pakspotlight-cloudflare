@@ -27,7 +27,7 @@ import {
   seriesStartId,
   titleKey,
 } from "../lib/dramas";
-import { openInYouTube } from "../lib/youtube";
+import { openInYouTube, youtubeThumbnailUrl } from "../lib/youtube";
 import { clearHistory, recordWatch } from "../lib/storage";
 import { color, font } from "../theme";
 
@@ -98,10 +98,19 @@ function tvRequestFocus(ref: any): boolean {
   return false;
 }
 
+/** React Native has setImmediate; browsers (the web preview) do not. */
+function tvLater(fn: () => void): void {
+  if (typeof setImmediate === "function") {
+    setImmediate(fn);
+    return;
+  }
+  setTimeout(fn, 0);
+}
+
 function tvScrollIntoView(itemRef: any, scrollIds: string | string[] | undefined, index?: number) {
   if (!scrollIds) return;
   const ids = typeof scrollIds === "string" ? [scrollIds] : scrollIds;
-  setImmediate(() => {
+  tvLater(() => {
     void (async () => {
       for (const id of ids) {
         const entry = tvScrollables.get(id);
@@ -552,10 +561,11 @@ export function TvApp() {
                 <Text style={styles.playerHeading} numberOfLines={1}>{displayTitle(selected)}{episode.episode ? ` · Episode ${episode.episode}` : ""}</Text>
               </View>
               <View style={styles.playerFrame}>
-                {videoId && !playerFailed ? <Player key={videoId} videoId={videoId} onError={() => setPlayerFailed(true)} /> : <View style={styles.playerError}><Ionicons name="logo-youtube" size={44} color="#FF5252" /><Text style={styles.sectionTitle}>Playback unavailable here</Text><Text style={styles.bodyText}>Try another episode or check the YouTube link.</Text><ActionButton label="Back to episodes" icon="arrow-back" onPress={() => setPage("details")} autoFocus={false} showKb={showKb} />{videoId ? <ActionButton label="Watch on YouTube" icon="logo-youtube" onPress={() => void openInYouTube(videoId)} showKb={showKb} /> : null}</View>}
+                {videoId && !playerFailed ? <Player key={videoId} videoId={videoId} onError={() => setPlayerFailed(true)} onEnded={() => { if (nextEpisode) { setEpisode(nextEpisode); setPlayerFailed(false); } }} /> : <View style={styles.playerError}><Ionicons name="logo-youtube" size={44} color="#FF5252" /><Text style={styles.sectionTitle}>Playback unavailable here</Text><Text style={styles.bodyText}>Try another episode or check the YouTube link.</Text><ActionButton label="Back to episodes" icon="arrow-back" onPress={() => setPage("details")} autoFocus={false} showKb={showKb} />{videoId ? <ActionButton label="Watch on YouTube" icon="logo-youtube" onPress={() => void openInYouTube(videoId)} autoFocus showKb={showKb} /> : null}</View>}
               </View>
               <ScrollView
                 horizontal
+                style={styles.episodeScroll}
                 showsHorizontalScrollIndicator={false}
                 contentContainerStyle={styles.episodeRail}
                 ref={(r) => { if (r) tvScrollables.set("playerRail", { ref: r, kind: "scroll", axis: "x" }); }}
@@ -598,7 +608,7 @@ function RemoteKeyboard({ onChar, onBackspace, onClear, onDone, onClose }: {
   const [focused, setFocused] = useState("");
   const firstKeyRef = useRef<any>(null);
   useEffect(() => {
-    setImmediate(() => { if (!tvRequestFocus(firstKeyRef) && firstKeyRef.current) firstKeyRef.current.focus?.(); });
+    tvLater(() => { if (!tvRequestFocus(firstKeyRef) && firstKeyRef.current) firstKeyRef.current.focus?.(); });
   }, []);
 
   const Row = ({ chars }: { chars: string }) => (
@@ -792,6 +802,11 @@ function FilterButton({ label, active, autoFocus, onPress, showKb }: { label: st
 
 function EpisodeButton({ episode, number, index, selected, onPress, showKb }: { episode: Drama; number: number; index: number; selected: boolean; onPress: () => void; showKb?: boolean }) {
   const [focused, setFocused] = useState(false);
+  const videoId = extractYouTubeId(episode.youtube);
+  const fallbackThumb = videoId ? youtubeThumbnailUrl(videoId, "mqdefault") : "";
+  const primaryThumb = episode.image || fallbackThumb;
+  const [thumb, setThumb] = useState(primaryThumb);
+  useEffect(() => { setThumb(primaryThumb); }, [primaryThumb, episode.id]);
   const tv = useTvItem(`ep:${episode.id}`, { scrollIds: ["playerRail"], itemIndex: index, onFocusCb: () => setFocused(true), onBlurCb: () => setFocused(false) });
   return (
     <Pressable
@@ -804,8 +819,23 @@ function EpisodeButton({ episode, number, index, selected, onPress, showKb }: { 
       onPress={onPress}
       style={[styles.episodeChip, selected && styles.episodeSelected, focused && styles.focused]}
     >
-      <Text style={[styles.episodeNumber, focused && styles.episodeNumberLit]}>{episode.episode ?? number}</Text>
-      <Text style={[styles.episodeTitle, focused && styles.episodeTitleLit]} numberOfLines={1}>{episode.title}</Text>
+      <View style={styles.episodeThumbWrap}>
+        {thumb ? (
+          <Image
+            source={{ uri: thumb }}
+            style={styles.episodeThumb}
+            resizeMode="cover"
+            onError={() => setThumb((prev) => (prev !== fallbackThumb && fallbackThumb ? fallbackThumb : ""))}
+          />
+        ) : (
+          <View style={styles.episodeThumbFallback}><Ionicons name="film-outline" size={18} color={color.dim} /></View>
+        )}
+        <View style={styles.episodePlayMark}><Ionicons name="play" size={11} color="#fff" /></View>
+      </View>
+      <View style={styles.episodeInfo}>
+        <Text style={[styles.episodeNumber, focused && styles.episodeNumberLit]}>Episode {episode.episode ?? number}</Text>
+        <Text style={[styles.episodeTitle, focused && styles.episodeTitleLit]} numberOfLines={2}>{episode.title}</Text>
+      </View>
     </Pressable>
   );
 }
@@ -1015,12 +1045,18 @@ const styles = StyleSheet.create({
   playerHint: { color: color.dim, fontSize: 11 },
   playerFrame: { flex: 1, minHeight: 0, backgroundColor: "#000", borderRadius: 0, overflow: "hidden" },
   playerError: { flex: 1, alignItems: "center", justifyContent: "center", gap: 12 },
-  episodeRail: { gap: 10, paddingVertical: 10, paddingHorizontal: 18 },
-  episodeChip: { width: 170, minHeight: 52, borderRadius: 9, padding: 9, backgroundColor: "#171B18", borderWidth: 1, borderColor: color.line },
+  episodeScroll: { flexGrow: 0, height: 96 },
+  episodeRail: { gap: 10, paddingVertical: 10, paddingHorizontal: 18, alignItems: "center" },
+  episodeChip: { width: 250, height: 76, flexDirection: "row", alignItems: "center", gap: 10, padding: 8, borderRadius: 9, backgroundColor: "#171B18", borderWidth: 1, borderColor: color.line },
   episodeSelected: { borderColor: TV_GOLD },
+  episodeThumbWrap: { width: 116, height: 60, borderRadius: 6, overflow: "hidden", backgroundColor: color.surfaceAlt, position: "relative" },
+  episodeThumb: { width: "100%", height: "100%" },
+  episodeThumbFallback: { flex: 1, alignItems: "center", justifyContent: "center" },
+  episodePlayMark: { position: "absolute", left: 6, bottom: 6, width: 22, height: 16, borderRadius: 4, backgroundColor: "rgba(0,0,0,0.78)", alignItems: "center", justifyContent: "center" },
+  episodeInfo: { flex: 1, gap: 4 },
   episodeNumber: { color: TV_GOLD, fontFamily: font.bold, fontSize: 11 },
   episodeNumberLit: { color: "#FFD98A", fontSize: 13 },
-  episodeTitle: { color: color.text, fontSize: 12, marginTop: 3 },
+  episodeTitle: { color: color.text, fontSize: 12, lineHeight: 16 },
   episodeTitleLit: { color: "#FFFFFF", fontFamily: font.bold },
   backButton: { flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 12, paddingVertical: 8, borderRadius: 8 },
   kbWrap: { position: "absolute", left: 0, right: 0, bottom: 0, top: 0, backgroundColor: "rgba(0,0,0,0.72)", alignItems: "center", justifyContent: "flex-end" },
