@@ -314,7 +314,7 @@ export function TvApp() {
   const currentIndex = episode ? currentGroup.findIndex((item) => item.id === episode.id) : -1;
   const nextEpisode = autoNext && currentIndex >= 0 && currentIndex < currentGroup.length - 1 ? currentGroup[currentIndex + 1] : null;
   const videoId = episode ? extractYouTubeId(episode.youtube) : null;
-  const cardWidth = Math.max(142, Math.min(194, Math.round((width - 300) / 6)));
+  const cardWidth = Math.max(220, Math.min(360, Math.round((width - 320) / 5)));
   const gridCols = Math.max(1, Math.floor((width - 210) / (cardWidth + 14)));
   const gridRowStride = Math.round(cardWidth * 0.5625) + 82;
 
@@ -898,6 +898,11 @@ function PosterTile({ drama, width, episodeCount, onPress, onPlay, compact = fal
   showKb?: boolean;
 }) {
   const [focused, setFocused] = useState(false);
+  const videoId = extractYouTubeId(drama.youtube);
+  const fallbackThumb = videoId ? youtubeThumbnailUrl(videoId, "mqdefault") : "";
+  const primaryThumb = drama.image || fallbackThumb;
+  const [thumb, setThumb] = useState(primaryThumb);
+  useEffect(() => { setThumb(primaryThumb); }, [primaryThumb, drama.id]);
   const tv = useTvItem(`poster:${drama.id}`, { scrollIds: scrollIds ?? scrollId, itemIndex: index, onFocusCb: () => setFocused(true), onBlurCb: () => setFocused(false) });
   return (
     <Pressable
@@ -914,7 +919,7 @@ function PosterTile({ drama, width, episodeCount, onPress, onPlay, compact = fal
       style={({ pressed }) => [styles.posterTile, { width }, focused && styles.posterFocused, pressed && styles.pressed]}
     >
       <View style={[styles.posterFrame, { height: Math.round(width * 0.5625) }, !focused && styles.posterDimmed]}>
-        {drama.image ? <Image source={{ uri: drama.image }} style={[styles.poster, focused && styles.posterLit]} resizeMode="cover" /> : <View style={styles.posterFallback}><Ionicons name="film-outline" size={30} color={focused ? TV_GOLD : color.dim} /></View>}
+        {thumb ? <Image source={{ uri: thumb }} style={[styles.poster, focused && styles.posterLit]} resizeMode="cover" onError={() => setThumb((prev) => (prev !== fallbackThumb && fallbackThumb ? fallbackThumb : ""))} /> : <View style={styles.posterFallback}><Ionicons name="film-outline" size={30} color={focused ? TV_GOLD : color.dim} /></View>}
         <View style={styles.youtubeMark}><Ionicons name="logo-youtube" size={16} color="#FF0033" /></View>
         {episodeCount > 1 ? <View style={styles.posterBadge}><Text style={styles.badgeText}>{episodeCount} EPS</Text></View> : null}
       </View>
@@ -999,7 +1004,7 @@ const styles = StyleSheet.create({
   posterFallback: { flex: 1, alignItems: "center", justifyContent: "center" },
   posterBadge: { position: "absolute", left: 8, top: 8, paddingHorizontal: 8, paddingVertical: 4, borderRadius: 5, backgroundColor: "rgba(0,0,0,0.82)" },
   badgeText: { color: "#fff", fontFamily: font.bold, fontSize: 10 },
-  posterTitle: { color: color.text, fontFamily: font.bold, fontSize: 14, lineHeight: 18 },
+  posterTitle: { color: color.text, fontFamily: font.bold, fontSize: 18, lineHeight: 23 },
   posterTitleLit: { color: "#FFF3D6" },
   posterYear: { color: color.dim, fontSize: 12 },
   posterYearLit: { color: TV_GOLD },
