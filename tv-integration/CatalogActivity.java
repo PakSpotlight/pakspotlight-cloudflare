@@ -66,6 +66,15 @@ public final class CatalogActivity extends Activity {
     private FrameLayout heroPanel;
     private int heroHeightPx;
     private int heroIndex = 0;
+    private boolean heroPaused = false;
+    private final android.os.Handler heroHandler = new android.os.Handler(android.os.Looper.getMainLooper());
+    private final Runnable heroAutoSlide = () -> {
+        if (!heroPaused && catalogRows != null && !catalogRows.isEmpty()) {
+            heroIndex = (heroIndex + 1) % catalogRows.size();
+            updateHero();
+            scheduleHeroSlide();
+        }
+    };
     private TextView heroDots;
     private ImageView heroBackdrop;
     private ImageView heroImage;
@@ -171,7 +180,7 @@ public final class CatalogActivity extends Activity {
         heroBackdrop.setAlpha(0.42f);
         heroPanel.addView(heroBackdrop, new FrameLayout.LayoutParams(-1, -1));
         heroImage = new ImageView(this);
-        heroImage.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        heroImage.setScaleType(ImageView.ScaleType.FIT_CENTER);
         heroPanel.addView(heroImage, new FrameLayout.LayoutParams(-1, -1));
 
         // Keep the dark gradient over the background only, not over the artwork.
@@ -191,9 +200,6 @@ public final class CatalogActivity extends Activity {
                 dp(copyWidth), -1, Gravity.LEFT | Gravity.BOTTOM);
         heroPanel.addView(heroCopy, copyParams);
 
-        TextView eyebrow = text("FEATURED IN THE ARCHIVE", 10, GOLD, true);
-        eyebrow.setLetterSpacing(0.14f);
-        heroCopy.addView(eyebrow, new LinearLayout.LayoutParams(-1, dp(22)));
         heroTitle = text("Classic Pakistani Dramas", 26, Color.WHITE, true);
         heroTitle.setMaxLines(2);
         heroCopy.addView(heroTitle, new LinearLayout.LayoutParams(-1, dp(58)));
@@ -209,7 +215,17 @@ public final class CatalogActivity extends Activity {
         heroDescription.setLineSpacing(dp(2), 1.0f);
         LinearLayout.LayoutParams descriptionParams = new LinearLayout.LayoutParams(-1, dp(54));
         descriptionParams.bottomMargin = dp(4);
-        heroCopy.addView(heroDescription, descriptionParams);        android.view.View.OnKeyListener downToCatalog = (v, keyCode, event) -> {
+        heroCopy.addView(heroDescription, descriptionParams);
+        android.view.View.OnFocusChangeListener heroFocus = (v, hasFocus) -> {
+            if (hasFocus) {
+                pauseHeroSlide();
+            } else if (heroPanel != null) {
+                heroPanel.post(() -> {
+                    if (heroPanel.findFocus() == null) resumeHeroSlide();
+                });
+            }
+        };
+        android.view.View.OnKeyListener downToCatalog = (v, keyCode, event) -> {
             if (keyCode == android.view.KeyEvent.KEYCODE_DPAD_DOWN
                     && event.getAction() == android.view.KeyEvent.ACTION_DOWN) {
                 focusFirstCatalogCard();
@@ -233,6 +249,7 @@ public final class CatalogActivity extends Activity {
         heroPlay.setClickable(true);
         heroPlay.setOnClickListener(v -> selected(catalogRows.get(heroIndex)));
         heroPlay.setOnKeyListener(downToCatalog);
+        heroPlay.setOnFocusChangeListener(heroFocus);
         heroActions.addView(heroPlay, new LinearLayout.LayoutParams(dp(actionBtnW), dp(42)));
 
         TextView heroMyList = text("☆  MY LIST", 13, Color.WHITE, true);
@@ -242,6 +259,7 @@ public final class CatalogActivity extends Activity {
         heroMyList.setClickable(true);
         heroMyList.setOnClickListener(v -> showMyList());
         heroMyList.setOnKeyListener(downToCatalog);
+        heroMyList.setOnFocusChangeListener(heroFocus);
         LinearLayout.LayoutParams myListParams = new LinearLayout.LayoutParams(dp(actionBtnW), dp(42));
         myListParams.leftMargin = dp(4);
         heroActions.addView(heroMyList, myListParams);
@@ -253,6 +271,7 @@ public final class CatalogActivity extends Activity {
         heroDetails.setClickable(true);
         heroDetails.setOnClickListener(v -> showDetails(catalogRows.get(heroIndex)));
         heroDetails.setOnKeyListener(downToCatalog);
+        heroDetails.setOnFocusChangeListener(heroFocus);
         LinearLayout.LayoutParams detailsParams = new LinearLayout.LayoutParams(dp(actionBtnW), dp(42));
         detailsParams.leftMargin = dp(4);
         heroActions.addView(heroDetails, detailsParams);
@@ -266,6 +285,7 @@ public final class CatalogActivity extends Activity {
         prev.setFocusable(true);
         prev.setClickable(true);
         prev.setOnClickListener(v -> cycleHero(-1));
+        prev.setOnFocusChangeListener(heroFocus);
         carousel.addView(prev, new LinearLayout.LayoutParams(dp(34), dp(34)));
         heroDots = text("●  ●  ●  ●  ●", 11, GOLD, true);
         heroDots.setGravity(Gravity.CENTER);
@@ -279,6 +299,7 @@ public final class CatalogActivity extends Activity {
         next.setFocusable(true);
         next.setClickable(true);
         next.setOnClickListener(v -> cycleHero(1));
+        next.setOnFocusChangeListener(heroFocus);
         carousel.addView(next, new LinearLayout.LayoutParams(dp(34), dp(34)));
         FrameLayout.LayoutParams carouselParams = new FrameLayout.LayoutParams(-2, dp(34),
                 Gravity.RIGHT | Gravity.BOTTOM);
@@ -427,10 +448,28 @@ public final class CatalogActivity extends Activity {
         }
     }
 
+    private void scheduleHeroSlide() {
+        heroHandler.removeCallbacks(heroAutoSlide);
+        if (!heroPaused && heroPanel != null && heroPanel.getVisibility() == View.VISIBLE) {
+            heroHandler.postDelayed(heroAutoSlide, 6000);
+        }
+    }
+
+    private void pauseHeroSlide() {
+        heroPaused = true;
+        heroHandler.removeCallbacks(heroAutoSlide);
+    }
+
+    private void resumeHeroSlide() {
+        heroPaused = false;
+        scheduleHeroSlide();
+    }
+
     private void cycleHero(int delta) {
         if (catalogRows == null || catalogRows.isEmpty()) return;
         heroIndex = (heroIndex + delta + catalogRows.size()) % catalogRows.size();
         updateHero();
+        scheduleHeroSlide();
     }
 
     private void updateHero() {
@@ -451,7 +490,7 @@ public final class CatalogActivity extends Activity {
         String image = preferredThumbnail(featured);
         Glide.with(this).load(image).centerCrop().dontAnimate()
                 .diskCacheStrategy(DiskCacheStrategy.ALL).into(heroBackdrop);
-        Glide.with(this).load(image).centerCrop().dontAnimate()
+        Glide.with(this).load(image).dontTransform().dontAnimate()
                 .diskCacheStrategy(DiskCacheStrategy.ALL).into(heroImage);
         heroPlay.setOnClickListener(v -> selected(featured));
     }
@@ -593,8 +632,7 @@ public final class CatalogActivity extends Activity {
         if (row.getParent() != list) return;
         int currentRow = list.getChildAdapterPosition(row);
         int targetRow = currentRow + direction;
-        if (direction < 0 && currentRow == 0
-                && ("Home".equals(selectedNav) || "Latest Dramas".equals(selectedNav))) {
+        if (targetRow == 0 && catalogAdapter.hasHero) {
             heroPlay.post(() -> heroPlay.requestFocus());
             return;
         }
@@ -629,16 +667,13 @@ public final class CatalogActivity extends Activity {
         }
         if (directChild.getParent() == list) {
             int position = list.getChildAdapterPosition(directChild);
-            if (position != RecyclerView.NO_POSITION) {
-                View section = list.getChildAt(position);
-                if (section != null) list.smoothScrollToPosition(position);
-            }
+            if (position != RecyclerView.NO_POSITION) list.smoothScrollToPosition(position);
         }
     }
 
     private void focusFirstCatalogCard() {
         if (list == null || catalogAdapter == null || catalogAdapter.getItemCount() == 0) return;
-        int firstSectionPosition = 0;
+        int firstSectionPosition = catalogAdapter.hasHero ? 1 : 0;
         list.smoothScrollToPosition(0);
         list.scrollToPosition(firstSectionPosition);
         list.post(() -> {
@@ -666,6 +701,12 @@ public final class CatalogActivity extends Activity {
         boolean showHero = "Home".equals(selectedNav) || "Latest Dramas".equals(selectedNav);
         heroPanel.setVisibility(showHero ? View.VISIBLE : View.GONE);
         updateHero();
+        if (showHero) {
+            heroPaused = false;
+            scheduleHeroSlide();
+        } else {
+            heroHandler.removeCallbacks(heroAutoSlide);
+        }
         updateNavStyles();
         List<Section> sections = new ArrayList<>();
         catalogCategories = collectCategories(catalogRows);
@@ -687,7 +728,7 @@ public final class CatalogActivity extends Activity {
             if (!matches.isEmpty()) sections.add(new Section(selectedNav, matches, true));
         }
         if (sections.isEmpty()) sections.add(new Section(selectedNav, new ArrayList<>(), false));
-        catalogAdapter = new SectionAdapter(sections, false);
+        catalogAdapter = new SectionAdapter(sections, showHero);
         list.setLayoutManager(new LinearLayoutManager(this, RecyclerView.VERTICAL, false));
         list.setAdapter(catalogAdapter);
         list.scrollToPosition(0);

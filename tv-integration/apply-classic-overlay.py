@@ -29,6 +29,28 @@ dest = app / "src/main/java/com/classictvpakistan/tv/CatalogActivity.java"
 dest.parent.mkdir(parents=True, exist_ok=True)
 shutil.copy2(src, dest)
 
+# Show full 16:9 thumbnails in the SmartTube player playlist instead of cropped
+# portrait preview cards. These files belong to SmartTube, so patch the clean
+# checkout before compiling rather than shipping a separate resource overlay.
+preview_layout = app / "src/main/res/layout/widget_preview_card.xml"
+if preview_layout.exists():
+    p = preview_layout.read_text()
+    p = p.replace('android:scaleType="centerCrop"', 'android:scaleType="fitCenter"')
+    p = p.replace('android:layout_width="175dp"\n        android:layout_height="175dp"',
+                  'android:layout_width="200dp"\n        android:layout_height="112dp"')
+    preview_layout.write_text(p)
+for dims_file in (app / "src").glob("*/res/values/dimens.xml"):
+    d = dims_file.read_text()
+    d = d.replace('<dimen name="lb_basic_card_main_width">140dp</dimen>',
+                  '<dimen name="lb_basic_card_main_width">200dp</dimen>')
+    d = d.replace('<dimen name="lb_basic_card_main_height">188dp</dimen>',
+                  '<dimen name="lb_basic_card_main_height">112dp</dimen>')
+    d = d.replace('<dimen name="playback_overlay_width">240dp</dimen>',
+                  '<dimen name="playback_overlay_width">320dp</dimen>')
+    d = d.replace('<dimen name="playback_overlay_height">240dp</dimen>',
+                  '<dimen name="playback_overlay_height">180dp</dimen>')
+    dims_file.write_text(d)
+
 # Bundle Jameel Noori Nastaleeq for an evaluation build. The upstream mirror
 # identifies the original contributor but lists the font licence as unknown;
 # retain source attribution and do not publish this APK commercially without
