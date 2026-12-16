@@ -89,8 +89,7 @@ function mapRow(r) {
   const parsedEp = r.episode_number != null ? Number(r.episode_number) : (r.episode != null ? Number(r.episode) : parseEpisodeNumber(r.title));
   const rawSeries = (r.series_name || r.series || "").trim();
   const cleanedTitle = cleanDramaTitle(r.title);
-  const isSerialType = ["serial / series", "series", "serial"].includes(String(r.type || "").toLowerCase().trim());
-  const inferredSeries = rawSeries || (parsedEp || isSerialType ? cleanedTitle : "");
+  const inferredSeries = rawSeries || (parsedEp ? cleanedTitle : "");
 
   return {
     id: r.id,

@@ -89,8 +89,7 @@ function mapAdminRows(data) {
     const parsedEp = r.episode_number != null ? Number(r.episode_number) : parseEpisodeNumber(r.title);
     const rawSeries = (r.series_name || "").trim();
     const cleanedTitle = cleanDramaTitle(r.title);
-    const isSerialType = ["serial / series", "series", "serial"].includes(String(r.type || "").toLowerCase().trim());
-    const inferredSeries = rawSeries || (parsedEp || isSerialType ? cleanedTitle : "");
+      const inferredSeries = rawSeries || (parsedEp ? cleanedTitle : "");
     return {
       id: r.id, title: r.title || "Untitled", urdu: r.urdu_title || "",
       year: r.year || "", type: r.type || "Serial / Series",
