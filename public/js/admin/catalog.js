@@ -17,9 +17,7 @@ function buildTitleGroups() {
 
   for (const d of allDramas) {
     const seriesName = String(d.series_name || "").trim();
-    // Standalone titles in the Serial / Series category have no episode number;
-    // keep each as its own title instead of merging them into a serial group.
-    if (seriesName && d.episode_number != null) {
+    if (seriesName) {
       const k = normalizeKey(seriesName);
       if (!map.has(k)) map.set(k, { kind: "series", name: seriesName, episodes: [] });
       map.get(k).episodes.push(d);
