@@ -90,7 +90,7 @@ function mapRow(r) {
   const rawSeries = (r.series_name || r.series || "").trim();
   const cleanedTitle = cleanDramaTitle(r.title);
   const isSerialType = ["serial / series", "series", "serial"].includes(String(r.type || "").toLowerCase().trim());
-  const inferredSeries = rawSeries || (parsedEp || isSerialType ? cleanedTitle : "");
+  const inferredSeries = rawSeries || (parsedEp ? cleanedTitle : "");
 
   return {
     id: r.id,
@@ -117,7 +117,9 @@ function mapRow(r) {
 function groupDramas(list) {
   const groups = new Map();
   for (const d of list) {
-    const isSer = isSeries(d) && !!String(d.series || "").trim();
+    // A category label alone does not make a record an episode group.
+    // Only records with an actual episode number are grouped under a serial.
+    const isSer = isSeries(d) && !!String(d.series || "").trim() && d.episode != null;
     const key = isSer ? `series::${normalize(d.series)}` : `single::${d.id}`;
     if (!groups.has(key)) groups.set(key, []);
     groups.get(key).push(d);
