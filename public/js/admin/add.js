@@ -4,7 +4,7 @@
  * link (import many episodes under one series).
  */
 
-let addMode = "single";        // single | episode
+let addMode = "single";        // single | episode | seriesEntry
 let stagedThumbnailUrl = "";
 let plItems = [];
 let plPlaylistTitle = "";
@@ -39,19 +39,20 @@ function renderAddPane() {
           <div class="seg" role="tablist">
             <button type="button" id="segSingle" class="${addMode === 'single' ? 'active' : ''}" onclick="setAddMode('single')">A single title</button>
             <button type="button" id="segEpisode" class="${addMode === 'episode' ? 'active' : ''}" onclick="setAddMode('episode')">An episode of a serial</button>
+            <button type="button" id="segSeries" class="${addMode === 'seriesEntry' ? 'active' : ''}" onclick="setAddMode('seriesEntry')">A title in a series</button>
           </div>
 
           <form id="singleAddForm">
             <div id="episodeFields" style="display:none; margin-top:14px">
               <div class="form-grid">
                 <div class="field">
-                  <label for="f_series">Serial</label>
+                  <label for="f_series" id="f_series_label">Serial</label>
                   <input id="f_series" list="existingSeriesList" placeholder="e.g. Dhoop Kinare">
                   <datalist id="existingSeriesList">
                     ${seriesNames.map(n => `<option value="${esc(n)}"></option>`).join("")}
                   </datalist>
                 </div>
-                <div class="field">
+                <div class="field" id="episodeNumberField">
                   <label for="f_episode">Episode number</label>
                   <input id="f_episode" type="number" min="1" placeholder="e.g. 1">
                 </div>
@@ -212,15 +213,21 @@ function bindAddEvents() {
 
 function setAddMode(mode) {
   addMode = mode;
-  const s = $("segSingle"), e = $("segEpisode"), box = $("episodeFields");
-  if (!s || !e || !box) return;
+  const s = $("segSingle"), e = $("segEpisode"), se = $("segSeries"), box = $("episodeFields");
+  if (!s || !e || !se || !box) return;
   s.classList.toggle("active", mode === "single");
   e.classList.toggle("active", mode === "episode");
-  box.style.display = mode === "episode" ? "block" : "none";
+  se.classList.toggle("active", mode === "seriesEntry");
+  box.style.display = mode === "episode" || mode === "seriesEntry" ? "block" : "none";
+  const seriesLabel = $("f_series_label");
+  if (seriesLabel) seriesLabel.textContent = mode === "seriesEntry" ? "Series name" : "Serial";
+  const numberField = $("episodeNumberField");
+  if (numberField) numberField.style.display = mode === "episode" ? "block" : "none";
   if (mode === "single") {
     $("f_series").value = "";
     $("f_episode").value = "";
   }
+  if (mode === "seriesEntry") $("f_episode").value = "";
 }
 
 function getAdminYouTubeId(value) {
@@ -269,9 +276,10 @@ function showExistingDramaInAddForm(d) {
     if (match) $("f_type").value = match;
   }
   const isEpisode = !!(d.series_name || d.episode_number);
+  const isSeriesEntry = !!d.series_name && d.episode_number == null;
   $("f_series").value = d.series_name || "";
   $("f_episode").value = d.episode_number || "";
-  setAddMode(isEpisode ? "episode" : "single");
+  setAddMode(isSeriesEntry ? "seriesEntry" : isEpisode ? "episode" : "single");
   stagedThumbnailUrl = d.thumbnail_url || "";
   if (stagedThumbnailUrl) {
     $("thumbStaging").style.display = "flex";
@@ -413,9 +421,10 @@ async function handleAddFetch() {
 
     // Suggest single vs episode from what the AI found
     const looksLikeEpisode = !!(f.episode_number && f.series_name);
-    $("f_series").value = looksLikeEpisode ? (f.series_name || "") : "";
+    const looksLikeSeriesEntry = !!f.series_name && !f.episode_number;
+    $("f_series").value = (looksLikeEpisode || looksLikeSeriesEntry) ? (f.series_name || "") : "";
     $("f_episode").value = looksLikeEpisode ? (f.episode_number || "") : "";
-    setAddMode(looksLikeEpisode ? "episode" : "single");
+    setAddMode(looksLikeEpisode ? "episode" : looksLikeSeriesEntry ? "seriesEntry" : "single");
 
     const thumb = f.thumbnail || (data.video && data.video.thumbnail);
     stagedThumbnailUrl = thumb || "";
@@ -521,9 +530,10 @@ async function handleSingleAddSubmit(e) {
   status.textContent = "Saving…";
 
   const asEpisode = addMode === "episode";
-  if (asEpisode && !$("f_series").value.trim()) {
+  const asSeriesEntry = addMode === "seriesEntry";
+  if ((asEpisode || asSeriesEntry) && !$("f_series").value.trim()) {
     status.className = "status show err";
-    status.textContent = "Pick which serial this episode belongs to (or switch to a single title).";
+    status.textContent = "Enter the serial or series name, or switch to a single title.";
     btn.disabled = false;
     return;
   }
@@ -531,7 +541,7 @@ async function handleSingleAddSubmit(e) {
   const payload = {
     title: $("f_title").value.trim(),
     urdu_title: $("f_urdu").value.trim(),
-    series_name: asEpisode ? ($("f_series").value.trim() || null) : null,
+    series_name: (asEpisode || asSeriesEntry) ? ($("f_series").value.trim() || null) : null,
     episode_number: asEpisode && $("f_episode").value ? Number($("f_episode").value) : null,
     year: $("f_year").value.trim(),
     type: $("f_type").value,
