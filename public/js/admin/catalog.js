@@ -202,7 +202,7 @@ function renderTitleRow(g, i) {
         </div>
         <span class="ledger-col">${esc(g.type)}</span>
         <span class="ledger-col">${esc(g.year || '—')}</span>
-        <span class="ledger-col strong">${isSeries ? `${g.episodes.length} ep${g.episodes.length !== 1 ? 's' : ''}` : 'Single'}</span>
+        <span class="ledger-col strong">${isSeries ? `${g.episodes.length} ${g.episodes.every(e => e.episode_number == null) ? 'titles' : 'eps'}` : 'Single'}</span>
         <div class="row-actions">
           <button class="ibtn ${g.pinned ? 'active' : ''}" type="button" data-act="pin" data-i="${i}" title="${g.pinned ? 'Remove from home spotlight' : 'Pin to home spotlight'}">${icon(g.pinned ? 'pinFilled' : 'pin')}</button>
           <button class="ibtn" type="button" data-act="edit" data-i="${i}" title="Edit details">${icon('pencil')}</button>
