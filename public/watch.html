@@ -208,10 +208,11 @@
       }
       // Update titles
       const isSer = isSeries(currentDrama) && !!String(currentDrama.series || "").trim();
+      const isAnthology = isSer && currentEpisodes.length > 1 && currentEpisodes.every(e => e.episode == null);
       if (isSer && currentEpisodes.length > 1 && currentEp) {
         const epNum = currentEp.episode == null ? currentEpisodes.indexOf(currentEp) + 1 : currentEp.episode;
         const epTitle = cleanDramaTitle(currentEp.title);
-        const newTitle = epTitle && epTitle !== currentDrama.series ? epTitle : `${currentDrama.series} — Episode ${epNum}`;
+        const newTitle = isAnthology ? epTitle : (epTitle && epTitle !== currentDrama.series ? epTitle : `${currentDrama.series} — Episode ${epNum}`);
         const mobileTitle = $("mobileWatchTitle");
         const desktopTitle = $("desktopWatchTitle");
         if (mobileTitle) mobileTitle.textContent = newTitle;
@@ -249,10 +250,11 @@
       const isSer = isSeries(currentDrama) && !!String(currentDrama.series || "").trim();
       const baseTitle = isSer ? currentDrama.series : currentDrama.title;
       const hasEpisodeList = isSer && currentEpisodes.length > 1;
-      const epNum = hasEpisodeList && currentEp ? (currentEp.episode == null ? currentEpisodes.indexOf(currentEp) + 1 : currentEp.episode) : null;
+      const isAnthology = hasEpisodeList && currentEpisodes.every(e => e.episode == null);
+      const epNum = hasEpisodeList && !isAnthology && currentEp ? currentEp.episode : null;
       const epTitle = isSer && currentEp ? cleanDramaTitle(currentEp.title) : "";
-      const pageTitle = epNum ? `${baseTitle} — Episode ${epNum}` : baseTitle;
-      const displayTitle = epNum ? (epTitle && epTitle !== baseTitle ? epTitle : `${baseTitle} — Episode ${epNum}`) : baseTitle;
+      const pageTitle = isAnthology ? `${baseTitle} — ${epTitle}` : epNum ? `${baseTitle} — Episode ${epNum}` : baseTitle;
+      const displayTitle = isAnthology ? epTitle : epNum ? (epTitle && epTitle !== baseTitle ? epTitle : `${baseTitle} — Episode ${epNum}`) : baseTitle;
       document.title = `${pageTitle} — Watch Classic PTV | Classic TV Pakistan`;
 
       const initialYt = extractYouTubeId(currentEp.youtube);
@@ -312,7 +314,7 @@
           <div class="m-watch-badges-row">
             ${currentDrama.year ? `<span class="m-badge">${esc(currentDrama.year)}</span>` : ''}
             <span class="m-badge gold">${esc(currentDrama.type)}</span>
-            ${isSer && currentEpisodes.length > 1 ? `<span class="m-badge">${currentEpisodes.length} Episodes</span>` : ''}
+            ${isSer && currentEpisodes.length > 1 ? `<span class="m-badge">${currentEpisodes.length} ${isAnthology ? 'Titles' : 'Episodes'}</span>` : ''}
             <span class="m-badge">PTV Classic</span>
           </div>
 
@@ -350,8 +352,8 @@
         ${isSer && currentEpisodes.length > 1 ? `
           <div class="m-episodes-section mobile-only">
             <div class="m-episodes-header">
-              <span class="m-season-title">Season 1</span>
-              <span class="m-ep-total">${currentEpisodes.length} Episodes</span>
+              <span class="m-season-title">${isAnthology ? `Series: ${esc(baseTitle)}` : 'Season 1'}</span>
+              <span class="m-ep-total">${currentEpisodes.length} ${isAnthology ? 'Titles' : 'Episodes'}</span>
             </div>
             <div class="m-episodes-list">
               ${currentEpisodes.map((ep, idx) => {
@@ -366,10 +368,10 @@
                     </div>
                     <div class="m-ep-details">
                       <div class="m-ep-title-line">
-                        <span class="m-ep-num">Ep ${ep.episode == null ? (idx + 1) : ep.episode}</span>
+                        <span class="m-ep-num">${isAnthology ? `Title ${idx + 1}` : `Ep ${ep.episode == null ? (idx + 1) : ep.episode}`}</span>
                         <span class="m-ep-name">${esc(ep.title)}</span>
                       </div>
-                      <div class="m-ep-sub">${ep.year ? 'Year: ' + esc(ep.year) : 'PTV Archive'} · ${isPlaying ? '▶ Now Playing' : 'Click to Play'}</div>
+                      <div class="m-ep-sub">${isAnthology ? esc(cleanDescription(ep.description)).slice(0, 150) : (ep.year ? 'Year: ' + esc(ep.year) : 'PTV Archive')} · ${isPlaying ? '▶ Now Playing' : 'Click to Play'}</div>
                     </div>
                     <div class="m-ep-action ${isPlaying ? 'playing' : ''}">
                       ${isPlaying ? '▶' : '›'}
@@ -389,7 +391,7 @@
             <div class="watch-meta-pills">
               <span class="m-badge gold">${esc(currentDrama.type)}</span>
               ${currentDrama.year ? `<span class="m-badge">${esc(currentDrama.year)}</span>` : ''}
-              ${isSer && currentEpisodes.length > 1 ? `<span class="m-badge">${currentEpisodes.length} Episodes</span>` : ''}
+              ${isSer && currentEpisodes.length > 1 ? `<span class="m-badge">${currentEpisodes.length} ${isAnthology ? 'Titles' : 'Episodes'}</span>` : ''}
               <span class="m-badge">PTV Gold</span>
             </div>
 
@@ -410,14 +412,19 @@
 
           ${isSer && currentEpisodes.length > 1 ? `
             <div class="watch-playlist-column">
-              <div class="playlist-header">All Episodes (${currentEpisodes.length})</div>
+              <div class="playlist-header">${isAnthology ? 'Series titles' : 'All Episodes'} (${currentEpisodes.length})</div>
               ${currentEpisodes.map((ep, idx) => {
                 const epYt = extractYouTubeId(ep.youtube);
                 const isPlaying = ep.id === currentEp.id;
+                const thumb = ep.image || '/logo.png';
                 return `
                   <div class="playlist-item ${isPlaying ? 'active' : ''}" data-epid="${ep.id}" onclick="switchEpisode('${epYt}', ${ep.id})">
-                    <span class="playlist-ep-num">${ep.episode == null ? (idx + 1) : ep.episode}</span>
-                    <span class="playlist-ep-title">${esc(ep.title)}</span>
+                    <span class="playlist-ep-num">${isAnthology ? (idx + 1) : (ep.episode == null ? (idx + 1) : ep.episode)}</span>
+                    ${isAnthology ? `<img src="${esc(thumb)}" alt="" loading="lazy" style="width:72px;height:48px;object-fit:cover;border-radius:4px;flex-shrink:0">` : ''}
+                    <span class="playlist-ep-title" style="display:flex;flex-direction:column;gap:4px">
+                      <b>${esc(ep.title)}</b>
+                      ${isAnthology ? `<small style="font-weight:400;opacity:.75;white-space:normal">${esc(cleanDescription(ep.description)).slice(0,150)}</small>` : ''}
+                    </span>
                     <span style="font-size: 12px; color: var(--gold);">${isPlaying ? '▶' : ''}</span>
                   </div>
                 `;
